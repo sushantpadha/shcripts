@@ -6,7 +6,7 @@
 # and say so in the commit. It re-saves this machine's system info (shown in the banner) into .env.
 #
 # Written for ONE machine and one person: it checks the saved system info and stops elsewhere.
-# Deletes only what it lists first. Never touches .env, .venv, your projects, or models/data in ~/.cache.
+# Deletes only what it lists first. Never touches .env, .venv, .history.json, its own log, your projects, or models/data in ~/.cache.
 set -euo pipefail
 
 RED="\033[1;31m" GRN="\033[1;32m" YLW="\033[1;33m" CYN="\033[1;36m" DIM="\033[2m" BLD="\033[1m" RST="\033[0m"
@@ -132,8 +132,10 @@ fi
 
 if section "shcripts files"; then
     mapfile -t pyc < <(find "$ROOT" -name __pycache__ -type d -not -path "$ROOT/.venv/*" -not -path "$ROOT/.git/*")
-    clean "Run logs"          y "logs/<category>/, one file per launcher run" "$ROOT"/logs/*/
-    clean "Run history"       y "last-3-runs record shown in the TUI" "$ROOT/.history.json"
+    # newest clean log = this run's, still being written by the launcher's tee: keep it
+    cur=$(find "$ROOT/logs/maintenance" -name 'clean-*.log' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2- || true)
+    mapfile -t runlogs < <(find "$ROOT/logs" -mindepth 2 -type f ! -path "$cur")
+    clean "Run logs"          y "logs/<category>/*.log, one per launcher run; keeps this run's log" "${runlogs[@]}"
     clean "Idle marker"       y "resets the 24 h idle reminder until you open the launcher again" "$ROOT/.lastopen"
     clean "Stale exit files"  y "left in /tmp when a run was interrupted" /tmp/shcripts_*.exit
     clean "Python bytecode"   y "__pycache__ in this repo, rebuilt on the next run" "${pyc[@]}"
