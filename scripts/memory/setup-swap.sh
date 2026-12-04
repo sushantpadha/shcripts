@@ -1,6 +1,7 @@
 #!/bin/bash
 # Make an 8G swapfile on / (ext4 NVMe) and enable it at boot.
 # Run: sudo bash setup-swap.sh
+# Machine notes: /mnt/data/vault/machine (README.md, nvidia-cuda.md). Read them before changing the system; if that path is missing, ask the user where the notes are.
 set -euo pipefail
 
 F=/swapfile

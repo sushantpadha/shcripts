@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Read-only NVIDIA / CUDA / driver / Secure Boot diagnosis (no arg = full doctor, "status" = quick)
+# Machine notes: /mnt/data/vault/machine (README.md, nvidia-cuda.md). Read them before changing the system; if that path is missing, ask the user where the notes are.
 set -u
 
 RED="\033[1;31m"

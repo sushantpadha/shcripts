@@ -12,12 +12,11 @@ Supported:
 
 Usage:
     .venv/bin/python launcher.py
-    .venv/bin/python launcher.py --check-idle    (used by the idle reminder timer)
 """
 
 import sys, os, json, subprocess, shutil, time
 from pathlib import Path
-from datetime import datetime, timedelta
+from datetime import datetime
 from dataclasses import dataclass, asdict
 
 from textual.app import App, ComposeResult
@@ -35,7 +34,6 @@ SHCRIPTS_DIR  = Path(os.environ.get("SHCRIPTS_DIR") or Path(__file__).resolve().
 SCRIPTS_DIR   = SHCRIPTS_DIR / "scripts"
 LOGS_DIR      = SHCRIPTS_DIR / "logs"
 HISTORY_FILE  = SHCRIPTS_DIR / ".history.json"
-LASTOPEN_FILE = SHCRIPTS_DIR / ".lastopen"
 MAX_HISTORY   = 3
 
 
@@ -209,38 +207,6 @@ def record_run(history: dict, path: str,
     history[path] = history[path][:MAX_HISTORY]
 
     save_history(history)
-
-
-# ── Idle ─────────────────────────────────────────────────────────────────────
-
-def touch_lastopen():
-    LASTOPEN_FILE.write_text(datetime.now().isoformat())
-
-
-def check_idle_notify():
-    if not LASTOPEN_FILE.exists():
-        return
-
-    try:
-        last = datetime.fromisoformat(
-            LASTOPEN_FILE.read_text().strip()
-        )
-
-        if datetime.now() - last >= timedelta(hours=24):
-            subprocess.Popen(
-                [
-                    "notify-send",
-                    "-u", "normal",
-                    "-a", "shcripts",
-                    "shcripts",
-                    "You haven't checked your scripts in 24+ hours",
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-
-    except Exception:
-        pass
 
 
 # ── Scanner ──────────────────────────────────────────────────────────────────
@@ -521,8 +487,6 @@ class ShcriptsTUI(App):
 
 
     def on_mount(self):
-        touch_lastopen()
-
         self._build_tree()
         self._update_status("", "idle")
 
@@ -872,10 +836,6 @@ class ShcriptsTUI(App):
 # ── Entry ────────────────────────────────────────────────────────────────────
 
 def main():
-    if "--check-idle" in sys.argv:              # timer entry: nothing else may run first
-        check_idle_notify()
-        sys.exit(0)
-
     from dotenv import load_dotenv
     load_dotenv(SHCRIPTS_DIR / ".env")          # load secrets for all child scripts
     os.environ["SHCRIPTS_DIR"] = str(SHCRIPTS_DIR)   # children inherit it

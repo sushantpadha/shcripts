@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Switch the NVIDIA GPU between fully off and PRIME on-demand. Status is read-only.
+# Machine notes: /mnt/data/vault/machine (README.md, nvidia-cuda.md). Read them before changing the system; if that path is missing, ask the user where the notes are.
 #
 # Run it and pick from the menu, or pass the mode: psm.sh [status|off|on-demand]
 #

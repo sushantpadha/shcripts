@@ -1,5 +1,6 @@
 #!/bin/bash
 # Clean generated files and safe caches (shcripts, user, system), review big folders, list installed software. Asks before every step.
+# Machine notes: /mnt/data/vault/machine (README.md, nvidia-cuda.md). Read them before changing the system; if that path is missing, ask the user where the notes are.
 #
 # HOOK (for Claude or any editor): whenever this file or utils/maintenance/*.sh is edited, run
 #     bash scripts/maintenance/clean.sh --refresh-header
@@ -136,7 +137,6 @@ if section "shcripts files"; then
     cur=$(find "$ROOT/logs/maintenance" -name 'clean-*.log' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2- || true)
     mapfile -t runlogs < <(find "$ROOT/logs" -mindepth 2 -type f ! -path "$cur")
     clean "Run logs"          y "logs/<category>/*.log, one per launcher run; keeps this run's log" "${runlogs[@]}"
-    clean "Idle marker"       y "resets the 24 h idle reminder until you open the launcher again" "$ROOT/.lastopen"
     clean "Stale exit files"  y "left in /tmp when a run was interrupted" /tmp/shcripts_*.exit
     clean "Python bytecode"   y "__pycache__ in this repo, rebuilt on the next run" "${pyc[@]}"
     clean "Memory log"        n "logs/memlog.txt; the tray starts a fresh one on its next snapshot" "$ROOT/logs/memlog.txt" "$ROOT/logs/memlog.txt.old"

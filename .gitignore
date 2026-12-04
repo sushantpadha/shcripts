@@ -2,7 +2,6 @@
 logs/
 backups/
 .history.json
-.lastopen
 __pycache__/
 *.py[cod]
 .venv/

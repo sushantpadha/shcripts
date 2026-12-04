@@ -4,7 +4,9 @@ My scripts and system configs for one Linux laptop (Ubuntu, GNOME), with a termi
 
 What each script does: [GLOSSARY.md](GLOSSARY.md). Details live in each script's header.
 
-Some scripts need system tools: `rclone` (syncdrive), `fzf` and `fd-find` plus `wl-clipboard` or `xclip` (fzf-copy), `notify-send` (memory warnings, idle reminder), `kitty` (tray report button, changeable in `.env`).
+Notes on the laptop itself (hardware, disk layout, where things live, services, the NVIDIA/CUDA setup) are in my vault at `/mnt/data/vault/machine`. Read them before running the cleanup, NVIDIA or swap scripts. If that path doesn't exist, ask the user where the machine notes are instead of guessing.
+
+Some scripts need system tools: `rclone` (syncdrive), `fzf` and `fd-find` plus `wl-clipboard` or `xclip` (fzf-copy), `notify-send` (memory warnings), `kitty` (tray report button, changeable in `.env`).
 
 ## Layout
 
@@ -25,20 +27,13 @@ bash "$SHCRIPTS_DIR/launcher/setup.sh"
 "$SHCRIPTS_DIR/.venv/bin/python" "$SHCRIPTS_DIR/launcher/launcher.py"
 ```
 
-`setup.sh` creates `.venv` with the Python deps, adds an app menu entry, and enables the idle reminder timer. Commands in this README use `$SHCRIPTS_DIR`: put the `export` line in `~/.bashrc`.
+`setup.sh` creates `.venv` with the Python deps and adds an app menu entry. Commands in this README use `$SHCRIPTS_DIR`: put the `export` line in `~/.bashrc`.
 
 The scripts don't need it. When it's unset they work out the repo root from their own location. GNOME shortcuts, the app menu and systemd don't read `~/.bashrc`, so `setup.sh` writes the path into the files it generates.
 
 Syncdrive also needs an rclone remote: run `rclone config` and name it to match `SYNC_REMOTE` in `.env`.
 
 ## Services
-
-Idle reminder (a notification if the launcher hasn't been opened in 24 h, checked hourly):
-
-```bash
-systemctl --user enable --now shcripts-idle.timer
-systemctl --user disable --now shcripts-idle.timer
-```
 
 Memory log tray icon (turn on "Start at login" in its menu to autostart):
 
