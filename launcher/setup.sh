@@ -19,7 +19,7 @@ step 1 "Python environment: $VENV"
 # --system-site-packages: reuse Qt/matplotlib already installed by apt, if any
 python3 -m venv --system-site-packages "$VENV" \
     || { echo -e "${R}x${N} venv failed. Try: sudo apt install python3-venv"; exit 1; }
-"$PY" -m pip install -q textual python-dotenv PyQt5 matplotlib numpy
+"$PY" -m pip install -q "textual==0.89.*" python-dotenv PyQt5 matplotlib numpy
 echo -e "  ${G}+${N} textual python-dotenv PyQt5 matplotlib numpy"
 
 step 2 "Folders"
