@@ -68,13 +68,14 @@ def load_targets():
 
 
 def filter_args(t):
-    """rclone args selecting which files of a target are synced."""
+    """rclone args selecting which files of a target are synced.
+    Symlinks are skipped: in the vault they point into books/, which is its own target."""
     if t["filter"].startswith("@"):
         path = Path(t["local"]) / t["filter"][1:]
         if not path.exists():
             raise FileNotFoundError(f"rclone filter file not found: {path}")
-        return ["--filter-from", str(path)]
-    return [a for g in t["filter"].split(",") if g.strip() for a in ("--include", g.strip())]
+        return ["--skip-links", "--filter-from", str(path)]
+    return ["--skip-links", *(a for g in t["filter"].split(",") if g.strip() for a in ("--include", g.strip()))]
 
 
 # ── state ───────────────────────────────────────────────────────────────────
