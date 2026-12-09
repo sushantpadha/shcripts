@@ -9,7 +9,6 @@ MY_UID=$(id -u)
 DOWNLOADS_DAYS="${MAINTENANCE_DOWNLOADS_DAYS:-90}"
 TMP_DAYS="${MAINTENANCE_TMP_DAYS:-7}"
 read -ra PROJECT_DIRS <<<"${MAINTENANCE_PROJECT_DIRS:-$HOME/projects $HOME/Documents}"
-read -ra REVIEW_DIRS <<<"${MAINTENANCE_REVIEW_DIRS:-$HOME/Downloads $HOME/Documents $HOME/Desktop $HOME/Videos $HOME/Pictures $HOME/Music}"
 FS_TYPES=ext4,btrfs,xfs,ntfs,ntfs3,fuseblk,vfat,exfat
 
 top() { head -n "${1:-5}" | sed 's/^/  /'; }
@@ -134,29 +133,6 @@ a_home_more() {
     timeout 120 du -xh --max-depth=2 "$HOME/.config" "$HOME/.local/share" "$HOME/.cache" "$HOME/snap" 2>/dev/null | sort -rh | sed 1d | top 25
 }
 
-a_big() { find "$HOME" -xdev -type f -size +500M -printf '%s %TY-%Tm-%Td %p\n' 2>/dev/null | sort -rn | awk '{printf "%6.1fG  modified %s  %s\n", $1/1073741824, $2, $3}' | top 6; }
-a_big_more() {
-    find "$HOME" -xdev -type f -size +100M -printf '%s %TY-%Tm-%Td %p\n' 2>/dev/null | sort -rn | awk '{printf "%6.1fG  modified %s  %s\n", $1/1073741824, $2, $3}' | top 30
-    echo -e "  ${DIM}files over 100 MB, oldest modification date is a hint that you may not need it${RST}"
-}
-
-a_tools() {
-    local p
-    for p in "$HOME/.ghcup" "$HOME/.rustup" "$HOME/.cargo" "$HOME/.cabal" "$HOME/go" "$HOME/.nvm" "$HOME/.local/share/uv" "$HOME/.local/share/claude" /usr/local/cuda-* /usr/local/go /opt/nvidia; do
-        [ -e "$p" ] && [ ! -L "$p" ] && printf '  %-7s %s\n' "$(sz "$p")" "$p"
-    done
-    return 0
-}
-a_tools_more() {
-    echo "  Haskell (ghcup): $(ls "$HOME/.ghcup/ghc" 2>/dev/null | tr '\n' ' ')   remove one: ghcup rm ghc <version>, then ghcup gc"
-    echo "  Rust toolchains: $(ls "$HOME/.rustup/toolchains" 2>/dev/null | tr '\n' ' ')   remove one: rustup toolchain uninstall <name>"
-    echo "  Node (nvm):      $(ls "$HOME/.nvm/versions/node" 2>/dev/null | tr '\n' ' ')   remove one: nvm uninstall <version>"
-    echo "  CUDA:            $(ls -d /usr/local/cuda-* 2>/dev/null | tr '\n' ' ')   installed by apt (cuda-toolkit-*); remove with apt, not rm"
-    echo "  uv:              python builds and tools live in ~/.local/share/uv (not a cache; only the cache is offered for deletion)"
-    echo "  ~/.local/share/claude: downloaded Claude Code versions"
-    echo -e "  ${DIM}The script never removes toolchains itself: you decide which versions you still build with.${RST}"
-}
-
 a_kernels() {
     echo "  running: $(uname -r)   newest installed: $(kernel_versions | tail -n1)"
     echo "  kernel versions with installed packages: $(kernel_versions | wc -l)   removable (all but running, newest and one fallback): $(kernels_old | wc -l)"
@@ -193,23 +169,6 @@ a_builds_more() {
     echo -e "  ${DIM}node_modules, Rust target and __pycache__ are rebuilt by npm/cargo/python. A python venv is only listed, never offered for deletion.${RST}"
 }
 
-a_old() {
-    local items; mapfile -t items < <(old_downloads)
-    echo "  ${#items[@]} items in ~/Downloads not touched for $DOWNLOADS_DAYS days, total $(sz "${items[@]}")"
-    [ ${#items[@]} -eq 0 ] || printf '%s\n' "${items[@]}" | while read -r f; do printf '%s\t%s\n' "$(du -sk "$f" | cut -f1)" "$f"; done | sort -rn | head -n 5 | awk -F'\t' '{printf "    %6.0fM  %s\n", $1/1024, $2}'
-}
-a_old_more() {
-    old_downloads | while read -r f; do printf '%s\t%s\t%s\n' "$(du -sk "$f" | cut -f1)" "$(date -r "$f" +%F)" "$f"; done | sort -rn | head -n 30 | awk -F'\t' '{printf "    %6.0fM  %s  %s\n", $1/1024, $2, $3}'
-    echo -e "  ${DIM}Change the age with MAINTENANCE_DOWNLOADS_DAYS in .env.${RST}"
-}
-
-a_trash() { local d; while read -r d; do printf '  %-7s %s\n' "$(sz "$d/files")" "$d"; done < <(trash_dirs); [ -d "$HOME/.local/share/Trash.bak" ] && printf '  %-7s %s  (not made by the desktop: a manual copy?)\n' "$(sz "$HOME/.local/share/Trash.bak")" "$HOME/.local/share/Trash.bak"; return 0; }
-a_trash_more() {
-    local d
-    while read -r d; do echo "  $d"; ls -t "$d/files" 2>/dev/null | head -n 4 | sed 's/^/      /'; done < <(trash_dirs)
-    echo -e "  ${DIM}Each drive has its own trash (.Trash-$MY_UID at its top), so emptying the desktop trash can miss most of it.${RST}"
-}
-
 a_browsers() {
     local p="$HOME/.config/google-chrome/Default"
     [ -d "$p" ] || { echo "  no Chrome profile"; return 0; }
@@ -235,43 +194,6 @@ a_docker() {
 }
 a_docker_more() { command -v docker >/dev/null && docker info >/dev/null 2>&1 || return 0; docker images | head -n 15 | sed 's/^/  /'; echo; docker ps -a | head -n 10 | sed 's/^/  /'; docker volume ls | head -n 10 | sed 's/^/  /'; }
 
-a_other() {   # every drive except the ones / and home live on, and the EFI partition
-    local m src skip1 skip2
-    skip1=$(findmnt -no SOURCE -T "$HOME" | sed 's/\[.*//'); skip2=$(findmnt -no SOURCE /)
-    findmnt -rno TARGET,SOURCE -t "$FS_TYPES" | while read -r m src; do
-        src=${src%%[*}
-        if [ "$src" = "$skip1" ] || [ "$src" = "$skip2" ] || [[ "$m" == /boot/* ]]; then continue; fi
-        echo "  $m"; timeout 90 du -xh --max-depth=1 "$m" 2>/dev/null | sort -rh | sed 1d | head -n 6 | sed 's/^/    /'
-    done
-    return 0
-}
-a_other_more() { echo -e "  ${DIM}Other drives are listed for information only. This script never offers to delete anything there except your trash.${RST}"; a_other; }
-
-a_review() {
-    local d t; mapfile -t t < <(trash_dirs)
-    printf '  %-8s %s\n' "$(sz "${t[@]/%//files}")" "Trash on every drive (${#t[@]} folders)"
-    for d in "${REVIEW_DIRS[@]}"; do [ -d "$d" ] && printf '  %-8s %s\n' "$(sz "$d")" "$d"; done
-    return 0
-}
-a_review_more() {
-    local d
-    for d in "${REVIEW_DIRS[@]}"; do
-        [ -d "$d" ] || continue
-        printf '  %s  (%s, %s files, newest change %s)\n' "$d" "$(sz "$d")" "$(find "$d" -type f 2>/dev/null | wc -l)" "$(find "$d" -type f -printf '%TY-%Tm-%Td\n' 2>/dev/null | sort | tail -n1)"
-        du -sk "$d"/* 2>/dev/null | sort -rn | head -n 3 | awk -F'\t' '{printf "      %6.0fM  %s\n", $1/1024, $2}'
-    done
-    echo -e "  ${DIM}Change the list with MAINTENANCE_REVIEW_DIRS in .env. Nothing here is ever deleted by this script.${RST}"
-}
-a_loose() {
-    local f; mapfile -t f < <(find "$HOME" -maxdepth 1 -type f ! -name '.*')
-    echo "  ${#f[@]} loose files in $HOME (not in a folder), $(sz "${f[@]}")"
-    find "$HOME" -maxdepth 1 -type f ! -name '.*' -printf '%s\t%TY-%Tm-%Td\t%f\n' | sort -rn | head -n 6 | awk -F'\t' '{printf "    %7.1fM  %s  %s\n", $1/1048576, $2, $3}'
-}
-a_loose_more() {
-    find "$HOME" -maxdepth 1 -type f ! -name '.*' -printf '%s\t%TY-%Tm-%Td\t%f\n' | sort -rn | awk -F'\t' '{printf "    %7.1fM  %s  %s\n", $1/1048576, $2, $3}' | head -n 40
-    echo -e "  ${DIM}Scratch files, .save/.out leftovers and old downloads tend to collect here.${RST}"
-}
-
 # run_reports <title> <id:title>...: show each report, h = details, q = stop
 run_reports() {
     local title=$1 item id a; shift
@@ -289,11 +211,44 @@ run_reports() {
     done
 }
 
+# review_path <path> <note>: size of a file; total size and biggest items of a folder
+review_path() {
+    local p=$1
+    if [ ! -e "$p" ]; then
+        printf '  %-7s %s\n' "gone" "$p"
+    elif [ -d "$p" ]; then
+        local out; out=$(du -ah --max-depth=1 "$p" 2>/dev/null)   # one walk, files and folders; du prints the total last
+        printf '  %-7s %s/\n' "$(tail -n1 <<<"$out" | cut -f1)" "$p"
+        head -n -1 <<<"$out" | sort -rh | top 3 | sed 's/^/    /'
+    else
+        printf '  %-7s %s\n' "$(du -shL "$p" 2>/dev/null | cut -f1)" "$p"   # -L: size of a symlink's target
+    fi
+    [ -z "$2" ] || echo -e "          ${DIM}$2${RST}"
+}
+
+# review_list <file>: "# section" lines, then one path per line ("path  # note" adds a note). Enter = next section, q = stop.
+review_list() {
+    local line p note a first=1
+    [ -f "$1" ] || { echo -e "\n${YLW}review list not found: $1${RST}"; return 0; }
+    echo -e "\n${BLD}── Review by hand (never deleted by this script): $1 ──${RST}"
+    while IFS= read -r line <&3 || [ -n "$line" ]; do
+        line=${line%"${line##*[![:space:]]}"}   # trim trailing spaces
+        case "$line" in
+            '') continue ;;
+            '# '*)
+                if [ $first = 0 ]; then read -rp "  [Enter] next section  [q] stop: " a || a=q; [[ "$a" =~ ^[Qq]$ ]] && return 0; fi
+                first=0; echo -e "\n${CYN}${line#'# '}${RST}" ;;
+            *)
+                p=${line%%  # *}; note=""; [ "$p" = "$line" ] || note=${line#*  # }
+                review_path "${p/#\~/$HOME}" "$note" ;;
+        esac
+    done 3<"$1"
+    return 0
+}
+
 # id:title, in the order they are shown
 REPORTS_SPACE=(fs:"Filesystems and free space" home:"Biggest folders in your home" kernels:"Kernels and boot files"
     pkgs:"Installed packages" builds:"Build folders in your projects" browsers:"Browser data" fonts:"Duplicate fonts" docker:"Docker")
-REPORTS_REVIEW=(review:"Sizes of the folders you review by hand" old:"Old files in Downloads" trash:"Trash on every drive"
-    loose:"Loose files in your home" big:"Big files in your home" tools:"Developer tools and versions" other:"Data on other drives")
 
 
 # ── detail texts for delete groups (h at the prompt). Local variables of the caller (found) are visible here.
@@ -316,7 +271,10 @@ i_chrome() { a_browsers_more; }
 i_chromeai() { echo -e "  ${DIM}OptGuideOnDeviceModel holds Chrome's local AI model (weights.bin). It is re-downloaded when a feature needs it. To stop that for good: chrome://flags, search 'on device model'.${RST}"; i_paths; }
 i_fonts() { a_fonts_more; }
 i_vscodeext() { echo -e "  ${DIM}older versions of extensions that are installed more than once, not listed in extensions.json:${RST}"; vscode_old_ext | sed 's/^/    /'; }
-i_downloads() { a_old_more; }
+i_downloads() {
+    old_downloads | while read -r f; do printf '%s\t%s\t%s\n' "$(du -sk "$f" | cut -f1)" "$(date -r "$f" +%F)" "$f"; done | sort -rn | head -n 30 | awk -F'\t' '{printf "    %6.0fM  %s  %s\n", $1/1024, $2, $3}'
+    echo -e "  ${DIM}Change the age with MAINTENANCE_DOWNLOADS_DAYS in .env.${RST}"
+}
 i_builds() { a_builds_more; }
 i_tmp() { echo -e "  ${DIM}your regular files in /tmp not modified or read for $TMP_DAYS days (sockets and app folders are never touched):${RST}"; old_tmp | head -n 25 | sed 's/^/    /'; }
 i_rc() { echo -e "  ${DIM}packages already removed whose config files were left behind; purging deletes only those config files:${RST}"; rc_pkgs | head -n 60 | tr '\n' ' ' | fold -s -w 100 | sed 's/^/    /'; echo; }

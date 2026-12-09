@@ -1,6 +1,7 @@
 #!/bin/bash
-# Clean generated files and safe caches (shcripts, user, system), review big folders, list installed software. Asks before every step.
+# Clean generated files and safe caches (shcripts, user, system), show where the space is, list installed software. Asks before every step.
 # Machine notes: /mnt/data/vault/machine (README.md, nvidia-cuda.md). Read them before changing the system; if that path is missing, ask the user where the notes are.
+# Big folders to review and delete by hand are listed in /mnt/data/vault/machine/cleanup-list.txt; the analysis shows their sizes.
 #
 # HOOK (for Claude or any editor): whenever this file or utils/maintenance/*.sh is edited, run
 #     bash scripts/maintenance/clean.sh --refresh-header
@@ -115,10 +116,10 @@ echo "Every group is listed first and deleted only if you say yes. At a delete p
 free_root=$(availf /); free_home=$(availf "$HOME")
 free_report
 
-read -rp $'\nShow the analysis first (where is the space, what to review by hand)? [Y/n] ' a || a=n
+read -rp $'\nShow the analysis first (where is the space)? [Y/n] ' a || a=n
 if [[ "${a:-y}" =~ ^[Yy]$ ]]; then
     run_reports "Where is the space?" "${REPORTS_SPACE[@]}"
-    run_reports "Manual pruning and review (this script never deletes these)" "${REPORTS_REVIEW[@]}"
+    review_list "${MAINTENANCE_REVIEW_LIST:-/mnt/data/vault/machine/cleanup-list.txt}"
     explore
 fi
 
