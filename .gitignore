@@ -5,3 +5,5 @@ backups/
 __pycache__/
 *.py[cod]
 .venv/
+.serena/
+.agents/memory/local/
