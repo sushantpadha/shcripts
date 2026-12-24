@@ -145,6 +145,16 @@ def show(diff):
 def run_sync(t):
     print(c(f"\n{'=' * 72}\n{t['name']}", BOLD + CYN) + f"  {t['local']} -> {t['remote']}")
 
+    if t["name"] == "local-config":
+        builder = os.environ.get("SYNC_LOCAL_CONFIG_BACKUP")
+        if not builder:
+            print(c("Set SYNC_LOCAL_CONFIG_BACKUP in .env to the path to backup-local.sh.", RED))
+            return
+        print(c("Building encrypted local config backup...", DIM), flush=True)
+        if subprocess.run(["bash", str(Path(builder).expanduser()), "backup"]).returncode:
+            print(c("Backup build failed. Skipped local-config.", RED))
+            return
+
     if not Path(t["local"]).is_dir():
         print(c("Local dir missing, skipped.", RED))
         return
