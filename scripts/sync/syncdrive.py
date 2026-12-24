@@ -9,6 +9,7 @@ The last field is comma-separated globs, or @file for an rclone filter file insi
 
 `rclone sync` makes the remote match the local dir, so it DELETES remote files that are
 gone locally. Every target shows uploads / changes / deletes and asks before syncing.
+Use --all to go through every target once with the usual confirmations.
 
 Setup: install rclone, run `rclone config`, name the remote to match SYNC_REMOTE.
 State: ~/.syncdrive/state.json (last 3 syncs per target), ~/.syncdrive/.logs/ (SHA256 manifest per sync).
@@ -201,11 +202,25 @@ def parse(inp, n):
     return sorted(i for i in picked if 1 <= i <= n)
 
 
+def sync_targets(targets):
+    for target in targets:
+        try:
+            run_sync(target)
+        except FileNotFoundError as e:
+            print(c(str(e), RED))
+
+
 def main():
+    args = sys.argv[1:]
+    if args not in ([], ["--all"]):
+        sys.exit("Usage: syncdrive.py [--all]")
     if not shutil.which("rclone"):
         sys.exit(c("rclone not installed.", RED))
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     targets = load_targets()
+    if args:
+        sync_targets(targets)
+        return
 
     while True:
         list_targets(targets)
@@ -222,11 +237,7 @@ def main():
         if not picks:
             print(c("Nothing selected.", YLW))
             continue
-        for i in picks:
-            try:
-                run_sync(targets[i - 1])
-            except FileNotFoundError as e:
-                print(c(str(e), RED))
+        sync_targets(targets[i - 1] for i in picks)
 
 
 if __name__ == "__main__":
@@ -235,3 +246,5 @@ if __name__ == "__main__":
         main()
     except (KeyboardInterrupt, EOFError):
         print("\nBye.")
+        if sys.argv[1:] == ["--all"]:
+            sys.exit(1)

@@ -41,7 +41,7 @@ One line per script. Open the script itself for usage and details.
 
 ## scripts/sync/
 
-- `syncdrive.py`: sync chosen local folders to Google Drive with rclone. Previews uploads and deletes before each sync. Targets are in `.env`.
+- `syncdrive.py`: sync chosen local folders to Google Drive with rclone. Previews uploads and deletes before each sync. Targets are in `.env`. Pass `--all` to preview every target in order.
 
 ## utils/app/
 
