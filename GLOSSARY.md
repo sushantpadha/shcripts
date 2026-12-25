@@ -57,6 +57,10 @@ One line per script. Open the script itself for usage and details.
 - `software.sh`: the installed-software overview for `clean.sh`. Sourced, not run.
 - `machine.sh`: the machine banner and check for `clean.sh`; saved info goes to `.env`. Sourced, not run.
 
+## utils/obsidian/
+
+- `obsidian-open.py`: "Open With" handler that opens any `.md` file in Obsidian, in a vault or not.
+
 ## utils/video/
 
 - `transcribe.py`: faster-whisper transcript (`.txt` and `.srt`), run by `vid`.
