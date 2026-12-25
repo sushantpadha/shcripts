@@ -30,6 +30,7 @@ sz() { [ $# -gt 0 ] || { echo 0; return; }; du -shc "$@" 2>/dev/null | tail -1 |
 availf() { df -B1 --output=avail "$1" | tail -1 | tr -d ' '; }
 source "$ROOT/utils/maintenance/analysis.sh"
 source "$ROOT/utils/maintenance/software.sh"
+source "$ROOT/utils/maintenance/projects.sh"
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -128,6 +129,11 @@ if [[ "${a:-y}" =~ ^[Yy]$ ]]; then
     echo; FULL=0 software_overview || true   # || true: a failing ls/find in a report must not stop the script
     read -rp $'\n[Enter] continue  [h] full lists: ' a || a=""
     if [[ "$a" =~ ^[Hh]$ ]]; then echo; FULL=1 software_overview || true; fi
+fi
+
+if section "Project Trash and worktree review"; then
+    review_list_file="${MAINTENANCE_REVIEW_LIST:-/mnt/data/vault/machine/cleanup-list.txt}"
+    review_projects "$(dirname -- "$review_list_file")/cleanup-projects.txt"
 fi
 
 # ── delete groups ─────────────────────────────────────────────────────────────
