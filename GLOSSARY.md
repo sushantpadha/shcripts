@@ -43,6 +43,10 @@ One line per script. Open the script itself for usage and details.
 
 - `syncdrive.py`: sync chosen local folders to Google Drive with rclone. Previews uploads and deletes before each sync. Targets are in `.env`. Pass `--all` to preview every target in order.
 
+## scripts/video/
+
+- `vid.py`: make videos and screencasts shareable as MP4: trim, cut, speed up, fit a size budget, split, extract audio, transcribe. Wizard by default (with previews), CLI with options. Also on PATH as `vid` (symlink).
+
 ## utils/app/
 
 - `common.sh`: helpers shared by `scripts/app/*.sh` (loads `.env`, one reused ssh connection, failure report, free-space check). Sourced, not run.
@@ -52,6 +56,10 @@ One line per script. Open the script itself for usage and details.
 - `analysis.sh`: read-only reports, detail texts and list builders for `clean.sh`. Sourced, not run.
 - `software.sh`: the installed-software overview for `clean.sh`. Sourced, not run.
 - `machine.sh`: the machine banner and check for `clean.sh`; saved info goes to `.env`. Sourced, not run.
+
+## utils/video/
+
+- `transcribe.py`: faster-whisper transcript (`.txt` and `.srt`), run by `vid`.
 
 ## utils/memory/
 
