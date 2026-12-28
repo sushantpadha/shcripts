@@ -21,6 +21,7 @@ One line per script. Open the script itself for usage and details.
 ## scripts/maintenance/
 
 - ⚠️ **`clean.sh` (BIG: deletes files on your whole system, not just the repo; built for this one machine).** Prints saved vs current system info and refuses on another machine. Read-only analysis of where the space is, then sizes of every path in the vault's `machine/cleanup-list.txt` (folders to review by hand), an installed-software overview, then delete groups: shcripts files, user caches, leftovers and duplicates, system junk (APT, old kernels, journal keeping 7 days, rotated logs, old snaps). Every group shows its size first and asks before deleting, and `h` explains it; system steps need sudo. Never touches `.env`, projects, or models in `~/.cache`. `--refresh-header` saves this machine's info into `.env`.
+- `weekly-reminder.sh`: weekly maintenance reminder. Desktop notice, opens the checklist from `MAINTENANCE_CHECKLIST` in the browser, mails it to `MAINTENANCE_EMAIL_TO`. `--nudge` only sends the notice. Run by the vault's systemd timers.
 
 ## scripts/memory/
 
@@ -56,6 +57,10 @@ One line per script. Open the script itself for usage and details.
 - `analysis.sh`: read-only reports, detail texts and list builders for `clean.sh`. Sourced, not run.
 - `software.sh`: the installed-software overview for `clean.sh`. Sourced, not run.
 - `machine.sh`: the machine banner and check for `clean.sh`; saved info goes to `.env`. Sourced, not run.
+
+## utils/mail/
+
+- `send-mail.py`: send a plain-text mail over SMTP. Args: `--to` (repeatable), `--subject`, `--body-file` (or stdin), `--dry-run`. SMTP settings and the password come from the `### mail ###` section of `.env`.
 
 ## utils/obsidian/
 

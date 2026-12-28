@@ -6,7 +6,7 @@ What each script does: [GLOSSARY.md](GLOSSARY.md). Details live in each script's
 
 Notes on the laptop itself (hardware, disk layout, where things live, services, the NVIDIA/CUDA setup) are in my vault at `/mnt/data/vault/machine`. Read them before running the cleanup, NVIDIA or swap scripts. If that path doesn't exist, ask the user where the machine notes are instead of guessing.
 
-Some scripts need system tools: `rclone` (syncdrive), `fzf` and `fd-find` plus `wl-clipboard` or `xclip` (fzf-copy), `notify-send` (memory warnings), `kitty` (tray report button, changeable in `.env`).
+Some scripts need system tools: `rclone` (syncdrive), `fzf` and `fd-find` plus `wl-clipboard` or `xclip` (fzf-copy), `notify-send` (memory warnings and the weekly reminder), `pandoc` and `xdg-open` (weekly reminder), `kitty` (tray report button, changeable in `.env`).
 
 ## Layout
 
@@ -72,6 +72,23 @@ It then walks through:
 Each group is shown with its size and deleted only after you say yes; there is no delete-everything option. It never touches `.env`, `.venv`, your projects, or models and data in `~/.cache`. At the end it prints the free space gained on `/` and in home.
 
 The folders it reviews, scans and lists are set in `.env` (`MAINTENANCE_*`, see `.env.example`).
+
+## Mail and chained jobs
+
+`utils/mail/send-mail.py` sends a plain-text mail over SMTP. Scripts call it instead of holding their own SMTP code, so a job can end by mailing its output:
+
+```bash
+python3 "$SHCRIPTS_DIR/utils/mail/send-mail.py" --to you@example.com \
+    --subject 'Backup done' --body-file /path/to/report.txt
+```
+
+`--to` repeats for more recipients. Without `--body-file` the body comes from stdin. `--dry-run` prints the full message and sends nothing.
+
+Its settings go in the `### mail ###` section of `.env`: `MAIL_SMTP_HOST`, `MAIL_SMTP_PORT` (465 uses SSL, any other port uses STARTTLS), `MAIL_USER`, `MAIL_PASSWORD` and the optional `MAIL_FROM`. For Gmail, create an app password at <https://myaccount.google.com/apppasswords> and paste it without spaces, since `.env` is read line by line. The helper reads `.env` itself, so it works outside the launcher. It exits 0 on success and 1 on failure, and it never prints the password. Keep `.env` at mode 600 (`chmod 600 .env`).
+
+The weekly maintenance reminder is the first chained job. `scripts/maintenance/weekly-reminder.sh` shows a desktop notice, opens the checklist, and mails the checklist file to `MAINTENANCE_EMAIL_TO`. Its checklist path is `MAINTENANCE_CHECKLIST`. The systemd user timers that call it live in the vault (`machine/weekly-maintenance-reminder.timer` and `-nudge.timer`), and the vault's `machine/weekly-maintenance-aigen.md` note explains the schedule.
+
+To chain a new job after another, have the first job call the next script with explicit arguments, keep the addresses and secrets in `.env`, and exit non-zero on failure so the caller can see it.
 
 ## Hotkey
 
