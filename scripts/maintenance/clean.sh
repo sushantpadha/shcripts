@@ -1,7 +1,7 @@
 #!/bin/bash
 # Clean generated files and safe caches (shcripts, user, system), show where the space is, list installed software. Asks before every step.
-# Machine notes: /mnt/data/vault/machine (README.md, nvidia-cuda.md). Read them before changing the system; if that path is missing, ask the user where the notes are.
-# Big folders to review and delete by hand are listed in /mnt/data/vault/machine/cleanup-list.txt; the analysis shows their sizes.
+# Machine notes: /mnt/data/vault/OMEN (README.md, nvidia-cuda.md). Read them before changing the system; if that path is missing, ask the user where the notes are.
+# Big folders to review and delete by hand are listed in the file MAINTENANCE_REVIEW_LIST names; the analysis shows their sizes.
 #
 # HOOK (for Claude or any editor): whenever this file or utils/maintenance/*.sh is edited, run
 #     bash scripts/maintenance/clean.sh --refresh-header
@@ -120,7 +120,7 @@ free_report
 read -rp $'\nShow the analysis first (where is the space)? [Y/n] ' a || a=n
 if [[ "${a:-y}" =~ ^[Yy]$ ]]; then
     run_reports "Where is the space?" "${REPORTS_SPACE[@]}"
-    review_list "${MAINTENANCE_REVIEW_LIST:-/mnt/data/vault/machine/cleanup-list.txt}"
+    [ -z "${MAINTENANCE_REVIEW_LIST:-}" ] || review_list "$MAINTENANCE_REVIEW_LIST"
     explore
 fi
 
@@ -131,9 +131,8 @@ if [[ "${a:-y}" =~ ^[Yy]$ ]]; then
     if [[ "$a" =~ ^[Hh]$ ]]; then echo; FULL=1 software_overview || true; fi
 fi
 
-if section "Project Trash and worktree review"; then
-    review_list_file="${MAINTENANCE_REVIEW_LIST:-/mnt/data/vault/machine/cleanup-list.txt}"
-    review_projects "$(dirname -- "$review_list_file")/cleanup-projects.txt"
+if [ -n "${MAINTENANCE_PROJECT_REVIEW_LIST:-}" ] && section "Project Trash and worktree review"; then
+    review_projects "$MAINTENANCE_PROJECT_REVIEW_LIST"
 fi
 
 # ── delete groups ─────────────────────────────────────────────────────────────

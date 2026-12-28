@@ -18,7 +18,7 @@ Personal toolbox for one Linux laptop (Ubuntu, GNOME). Small runnable scripts, s
 - Keep scripts small and simple. Prefer interactive (run it, then pick from menus or prompts) over flags and arguments, unless arguments clearly fit better.
 - Print readable, colored output unless told otherwise.
 - Mail goes through `utils/mail/send-mail.py` (`--to`, `--subject`, `--body-file`, `--dry-run`). Never write SMTP code in a script. Settings live in the `### mail ###` section of `.env`.
-- Chaining: a job calls the next script with explicit arguments, reads addresses from `.env`, and exits non-zero on failure. Changing `scripts/maintenance/weekly-reminder.sh` needs no unit reinstall. Changing `machine/weekly-maintenance-*.service` or `.timer` in the vault does: copy them to `~/.config/systemd/user` and run `systemctl --user daemon-reload`.
+- Chaining: a job calls the next script with explicit arguments, reads addresses from `.env`, and exits non-zero on failure. Changing `scripts/maintenance/weekly-reminder.sh` needs no unit reinstall. Changing `utils/maintenance/weekly-maintenance-*.service` or `.timer` does: copy them to `~/.config/systemd/user` and run `systemctl --user daemon-reload`.
 - Never do anything destructive (delete, overwrite, reformat, touch `/etc`, remote `rm`) without saying so first. Scripts must confirm before destructive steps.
 - Code: caveman + ponytail skills. Shortest working version, stdlib first, no speculative features.
 - Docs: plain-docs + caveman skills. Short, direct, concrete.

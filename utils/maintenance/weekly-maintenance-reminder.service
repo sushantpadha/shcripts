@@ -1,0 +1,6 @@
+[Unit]
+Description=Open the weekly maintenance checklist
+
+[Service]
+Type=oneshot
+ExecStart=%h/shcripts/scripts/maintenance/weekly-reminder.sh

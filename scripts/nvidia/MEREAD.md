@@ -1,6 +1,6 @@
 # NVIDIA MY GOAT
 
-Machine notes: `/mnt/data/vault/machine` (`README.md`, `nvidia-cuda.md`): current driver/CUDA versions and the safe apt upgrade steps. If that path is missing, ask the user where the notes are.
+Machine notes: `/mnt/data/vault/OMEN` (`README.md`, `nvidia-cuda.md`): current driver/CUDA versions and the safe apt upgrade steps. If that path is missing, ask the user where the notes are.
 
 **TL;DR**
 - `runtime_status` -> is GPU electrically powered?

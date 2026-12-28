@@ -12,6 +12,7 @@ One line per script. Open the script itself for usage and details.
 - `enabling-copyq.sh`: bind Super+V to the CopyQ clipboard menu in GNOME.
 - `fzf-copy.sh`: fuzzy-pick a file under `~` and copy its full path to the clipboard.
 - `green-adblock.sh`: start Spotify with the spotify-adblock library preloaded.
+- `setup-t3code-tray.sh`: install the T3 Code tray and start it at login (`--revert` removes it).
 
 ## scripts/app/ (Minecraft server)
 
@@ -20,8 +21,9 @@ One line per script. Open the script itself for usage and details.
 
 ## scripts/maintenance/
 
-- ⚠️ **`clean.sh` (BIG: deletes files on your whole system, not just the repo; built for this one machine).** Prints saved vs current system info and refuses on another machine. Read-only analysis of where the space is, then sizes of every path in the vault's `machine/cleanup-list.txt` (folders to review by hand), an installed-software overview, then delete groups: shcripts files, user caches, leftovers and duplicates, system junk (APT, old kernels, journal keeping 7 days, rotated logs, old snaps). Every group shows its size first and asks before deleting, and `h` explains it; system steps need sudo. Never touches `.env`, projects, or models in `~/.cache`. `--refresh-header` saves this machine's info into `.env`.
-- `weekly-reminder.sh`: weekly maintenance reminder. Desktop notice, opens the checklist from `MAINTENANCE_CHECKLIST` in the browser, mails it to `MAINTENANCE_EMAIL_TO`. `--nudge` only sends the notice. Run by the vault's systemd timers.
+- ⚠️ **`clean.sh` (BIG: deletes files on your whole system, not just the repo; built for this one machine).** Prints saved vs current system info and refuses on another machine. Read-only analysis of where the space is, then sizes of every path in `MAINTENANCE_REVIEW_LIST` (folders to review by hand), an installed-software overview, then delete groups: shcripts files, user caches, leftovers and duplicates, system junk (APT, old kernels, journal keeping 7 days, rotated logs, old snaps). Every group shows its size first and asks before deleting, and `h` explains it; system steps need sudo. Never touches `.env`, projects, or models in `~/.cache`. `--refresh-header` saves this machine's info into `.env`.
+- `weekly-reminder.sh`: weekly maintenance reminder. Desktop notice, opens the checklist from `MAINTENANCE_CHECKLIST` in the browser, mails it to `MAINTENANCE_EMAIL_TO`. `--nudge` only sends the notice. Run by the timers in `utils/maintenance/`.
+- `weekly.sh`: backups, cleanup, stale laptop notes and the agent retro, in one terminal run.
 
 ## scripts/memory/
 
@@ -57,6 +59,14 @@ One line per script. Open the script itself for usage and details.
 - `analysis.sh`: read-only reports, detail texts and list builders for `clean.sh`. Sourced, not run.
 - `software.sh`: the installed-software overview for `clean.sh`. Sourced, not run.
 - `machine.sh`: the machine banner and check for `clean.sh`; saved info goes to `.env`. Sourced, not run.
+
+## utils/sync/
+
+- `backup-local.sh`: pack the `*.local` files and `.env` into an encrypted archive, or restore them. Run by `syncdrive`.
+
+## utils/t3code-tray/
+
+- `tray.py`: tray icon for the T3 Code service, thread counts, token totals and agent quotas. Installed by `setup-t3code-tray.sh`.
 
 ## utils/mail/
 

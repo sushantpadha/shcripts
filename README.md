@@ -4,7 +4,7 @@ My scripts and system configs for one Linux laptop (Ubuntu, GNOME), with a termi
 
 What each script does: [GLOSSARY.md](GLOSSARY.md). Details live in each script's header.
 
-Notes on the laptop itself (hardware, disk layout, where things live, services, the NVIDIA/CUDA setup) are in my vault at `/mnt/data/vault/machine`. Read them before running the cleanup, NVIDIA or swap scripts. If that path doesn't exist, ask the user where the machine notes are instead of guessing.
+Notes on the laptop itself (hardware, disk layout, where things live, services, the NVIDIA/CUDA setup) are in my vault at `/mnt/data/vault/OMEN`. Read them before running the cleanup, NVIDIA or swap scripts. If that path doesn't exist, ask the user where the machine notes are instead of guessing.
 
 Some scripts need system tools: `rclone` (syncdrive), `fzf` and `fd-find` plus `wl-clipboard` or `xclip` (fzf-copy), `notify-send` (memory warnings and the weekly reminder), `pandoc` and `xdg-open` (weekly reminder), `kitty` (tray report button, changeable in `.env`).
 
@@ -65,7 +65,7 @@ Keys: `r` run/open, `s` run with sudo, `e` edit, `t` terminal here, `l` latest l
 
 It then walks through:
 
-1. **Analysis (read-only).** *Where is the space:* filesystems (it notices when home lives in an image file), biggest folders, kernels, packages, build folders, browser data, duplicate fonts, Docker. Nothing in this part is ever deleted. *Review by hand:* every path in `/mnt/data/vault/machine/cleanup-list.txt`, section by section: size for a file, total and biggest items for a folder. Edit that file to change what is reviewed (`MAINTENANCE_REVIEW_LIST` in `.env` points elsewhere). After each report: Enter for next, `h` for details, `q` to stop. Then an optional `ncdu` / `baobab` / `du` explorer.
+1. **Analysis (read-only).** *Where is the space:* filesystems (it notices when home lives in an image file), biggest folders, kernels, packages, build folders, browser data, duplicate fonts, Docker. Nothing in this part is ever deleted. *Review by hand:* every path in `/mnt/data/vault/OMEN/cleanup-list.txt`, section by section: size for a file, total and biggest items for a folder. Edit that file to change what is reviewed (`MAINTENANCE_REVIEW_LIST` in `.env` points elsewhere). After each report: Enter for next, `h` for details, `q` to stop. Then an optional `ncdu` / `baobab` / `du` explorer.
 2. **Installed software overview.** apt packages you installed by hand, grouped (development, system, network, desktop, science), then snap, pip, uv, node, rust, haskell, go, Chrome web apps, and hand-installed programs (`~/.local/bin`, `/usr/local/bin`, `/opt`, AppImages, tool folders, custom launchers). `h` shows the full lists.
 3. **Delete groups**, in four sections: shcripts files, user caches, leftovers and duplicates, system (sudo). You can skip a section. Every group asks before deleting, and at a group's prompt `h` explains it or lists what is inside.
 
@@ -86,7 +86,7 @@ python3 "$SHCRIPTS_DIR/utils/mail/send-mail.py" --to you@example.com \
 
 Its settings go in the `### mail ###` section of `.env`: `MAIL_SMTP_HOST`, `MAIL_SMTP_PORT` (465 uses SSL, any other port uses STARTTLS), `MAIL_USER`, `MAIL_PASSWORD` and the optional `MAIL_FROM`. For Gmail, create an app password at <https://myaccount.google.com/apppasswords> and paste it without spaces, since `.env` is read line by line. The helper reads `.env` itself, so it works outside the launcher. It exits 0 on success and 1 on failure, and it never prints the password. Keep `.env` at mode 600 (`chmod 600 .env`).
 
-The weekly maintenance reminder is the first chained job. `scripts/maintenance/weekly-reminder.sh` shows a desktop notice, opens the checklist, and mails the checklist file to `MAINTENANCE_EMAIL_TO`. Its checklist path is `MAINTENANCE_CHECKLIST`. The systemd user timers that call it live in the vault (`machine/weekly-maintenance-reminder.timer` and `-nudge.timer`), and the vault's `machine/weekly-maintenance-aigen.md` note explains the schedule.
+The weekly maintenance reminder is the first chained job. `scripts/maintenance/weekly-reminder.sh` shows a desktop notice, opens the checklist, and mails the checklist file to `MAINTENANCE_EMAIL_TO`. Its checklist path is `MAINTENANCE_CHECKLIST`. The systemd user timers that call it are in `utils/maintenance/` (`weekly-maintenance-reminder.timer` and `-nudge.timer`): copy them and their `.service` files to `~/.config/systemd/user` and run `systemctl --user daemon-reload`. The vault's `OMEN/weekly-maintenance-aigen.md` note explains the schedule.
 
 To chain a new job after another, have the first job call the next script with explicit arguments, keep the addresses and secrets in `.env`, and exit non-zero on failure so the caller can see it.
 

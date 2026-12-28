@@ -1,0 +1,11 @@
+[Unit]
+Description=Send a weekly maintenance follow-up
+PartOf=graphical-session.target
+
+[Timer]
+OnCalendar=Sun *-*-* 10:30:00 Asia/Kolkata
+OnCalendar=Sun *-*-* 11:00:00 Asia/Kolkata
+AccuracySec=1s
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Weekly maintenance reminder: desktop notice, checklist page in the browser, checklist mailed to MAINTENANCE_EMAIL_TO. --nudge only notifies.
-# Run by the systemd user timers in the vault (machine/weekly-maintenance-reminder.timer and -nudge.timer). Settings: MAINTENANCE_* and MAIL_* in .env.
+# Run by the systemd user timers in utils/maintenance/ (weekly-maintenance-reminder.timer and -nudge.timer). Settings: MAINTENANCE_* and MAIL_* in .env.
 set -euo pipefail
 
 ROOT=${SHCRIPTS_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)}
 [ -f "$ROOT/.env" ] && { set -a; source "$ROOT/.env"; set +a; }
 
-checklist=${MAINTENANCE_CHECKLIST:-/mnt/data/vault/machine/weekly-maintenance-aigen.md}
-css=$(dirname -- "$checklist")/weekly-maintenance-reminder.css
+checklist=${MAINTENANCE_CHECKLIST:-/mnt/data/vault/OMEN/weekly-maintenance-aigen.md}
+css="$ROOT/utils/maintenance/weekly-maintenance-reminder.css"
 mailer="$ROOT/utils/mail/send-mail.py"
 
 notify() {

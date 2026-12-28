@@ -1,0 +1,6 @@
+[Unit]
+Description=Send a weekly maintenance follow-up
+
+[Service]
+Type=oneshot
+ExecStart=%h/shcripts/scripts/maintenance/weekly-reminder.sh --nudge

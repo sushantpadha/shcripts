@@ -1,0 +1,11 @@
+[Unit]
+Description=Open the weekly maintenance checklist
+PartOf=graphical-session.target
+
+[Timer]
+OnCalendar=Sun *-*-* 10:00:00 Asia/Kolkata
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=graphical-session.target

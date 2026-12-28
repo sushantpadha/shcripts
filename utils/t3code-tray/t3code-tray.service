@@ -1,0 +1,10 @@
+[Unit]
+Description=T3 Code tray indicator
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/t3code-tray
+Restart=on-failure
+
+[Install]
+WantedBy=graphical-session.target
