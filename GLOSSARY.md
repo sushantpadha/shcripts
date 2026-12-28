@@ -62,7 +62,7 @@ One line per script. Open the script itself for usage and details.
 
 ## utils/sync/
 
-- `backup-local.sh`: pack the `*.local` files and `.env` into an encrypted archive, or restore them. Run by `syncdrive`.
+- `backup-local.sh`: pack the `*.local` files and `.env` into a plain tar, or restore them. Run by `syncdrive`.
 
 ## utils/t3code-tray/
 

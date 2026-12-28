@@ -150,7 +150,7 @@ def run_sync(t):
         if not builder:
             print(c("Set SYNC_LOCAL_CONFIG_BACKUP in .env to the path to backup-local.sh.", RED))
             return
-        print(c("Building encrypted local config backup...", DIM), flush=True)
+        print(c("Building local config backup...", DIM), flush=True)
         if subprocess.run(["bash", str(Path(builder).expanduser()), "backup"]).returncode:
             print(c("Backup build failed. Skipped local-config.", RED))
             return
