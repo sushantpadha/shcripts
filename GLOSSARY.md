@@ -7,6 +7,10 @@ One line per script. Open the script itself for usage and details.
 - `launcher.py`: the TUI. Lists everything under `scripts/`, runs scripts in a new terminal, opens notes in your editor, keeps the last 3 runs per script.
 - `setup.sh`: creates `.venv` with the deps, adds the app menu entry. Safe to rerun.
 
+## scripts/ai/
+
+- `setup-limit-ping.sh`: install a user timer that says hi to Claude, Codex and Antigravity when their 5-hour limits reset (`--revert` removes it).
+
 ## scripts/desktop/
 
 - `enabling-copyq.sh`: bind Super+V to the CopyQ clipboard menu in GNOME.
@@ -49,6 +53,10 @@ One line per script. Open the script itself for usage and details.
 ## scripts/video/
 
 - `vid.py`: make videos and screencasts shareable as MP4: trim, cut, speed up, fit a size budget, split, extract audio, transcribe. Wizard by default (with previews), CLI with options. Also on PATH as `vid` (symlink).
+
+## utils/ai/
+
+- `limit-ping.py`: reads each 5-hour limit and says hi once it has reset. Run by the timer beside it. `--dry-run` sends nothing.
 
 ## utils/app/
 

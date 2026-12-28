@@ -1,0 +1,10 @@
+[Unit]
+Description=Check AI limit resets every 5 minutes
+
+[Timer]
+OnStartupSec=2min
+OnCalendar=*:0/5
+Persistent=true
+
+[Install]
+WantedBy=timers.target

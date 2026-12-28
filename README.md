@@ -35,6 +35,16 @@ Syncdrive also needs an rclone remote: run `rclone config` and name it to match 
 
 ## Services
 
+`limit-ping` says hi to Claude, Codex and Antigravity once their 5-hour limits reset, so the next window starts right away. It needs the `claude`, `codex` and `agy` CLIs logged in. It checks every 5 minutes, and only queries a provider once its saved reset time has passed.
+
+```bash
+"$SHCRIPTS_DIR/scripts/ai/setup-limit-ping.sh"           # --revert removes it
+journalctl --user -u limit-ping -f                       # time left, last check
+"$SHCRIPTS_DIR/utils/ai/limit-ping.py" --dry-run         # send nothing
+```
+
+To start it at boot without logging in, run `loginctl enable-linger` once. Nothing is sent while the machine is asleep or off.
+
 Memory log tray icon (turn on "Start at login" in its menu to autostart):
 
 ```bash

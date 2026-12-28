@@ -1,0 +1,7 @@
+[Unit]
+Description=Say Hi to AI subscriptions whose 5-hour limit has reset
+
+[Service]
+Type=oneshot
+ExecStart=@SCRIPT@
+TimeoutStartSec=20min
