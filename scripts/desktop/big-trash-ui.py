@@ -1,19 +1,36 @@
 #!/usr/bin/env python3
-"""Big Trash: every trash on this machine in one window. Restore, delete forever or empty all.
+"""Big Trash: every trash on this machine in one window.
+
+Restore, restore to a folder, delete forever, empty all. Search, filter by size and
+deleted time, sort by any column, mark items as important (kept by Empty trash).
+
+Filters:
+  Size      > 100MB   bigger than 100 MB      < 2G   smaller than 2 GB
+  Deleted   > 3d      deleted more than 3 days ago    < 6h   deleted in the last 6 hours
+  units: size B KB MB GB TB, time m h d w mo y.
 
 Reads the freedesktop trash folders directly (home trash and each mount's .Trash-<uid>),
 so it works with trash-put, gio and Files alike. Stdlib only (tkinter).
 """
+import json
 import os
+import re
 import shutil
 import tkinter as tk
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 from urllib.parse import unquote
 
 UID = os.getuid()
 HOME_TRASH = Path.home() / ".local/share/Trash"
+STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "big-trash" / "important.json"
+ICON = Path(__file__).with_name("big-trash-ui.png")
+
+SIZE_UNITS = {"": 1, "b": 1, "k": 1024, "kb": 1024, "m": 1024**2, "mb": 1024**2,
+              "g": 1024**3, "gb": 1024**3, "t": 1024**4, "tb": 1024**4}
+AGE_UNITS = {"m": 60, "min": 60, "h": 3600, "hr": 3600, "d": 86400, "day": 86400, "days": 86400,
+             "w": 604800, "wk": 604800, "mo": 2592000, "y": 31536000, "yr": 31536000}
 
 
 def mount_points():
@@ -43,9 +60,9 @@ def trash_dirs():
 
 
 def dir_size(p):
-    total = 0
     if p.is_symlink() or p.is_file():
         return p.lstat().st_size
+    total = 0
     for root, _dirs, files in os.walk(p):
         for name in files:
             try:
@@ -53,6 +70,21 @@ def dir_size(p):
             except OSError:
                 pass
     return total
+
+
+def load_marks():
+    try:
+        return set(json.loads(STATE.read_text()))
+    except (OSError, ValueError):
+        return set()
+
+
+def save_marks(marks):
+    try:
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(json.dumps(sorted(marks), indent=1))
+    except OSError as e:
+        messagebox.showerror("Big Trash", f"Could not save important marks:\n{e}")
 
 
 def load_items():
@@ -74,16 +106,24 @@ def load_items():
             original = unquote(meta.get("Path", ""))
             if original and not original.startswith("/") and topdir is not None:
                 original = str(topdir / original)  # spec: relative paths are relative to the volume
+            try:
+                dt = datetime.fromisoformat(meta.get("DeletionDate", "")[:19])
+            except ValueError:
+                dt = None
             items.append({
                 "name": name,
                 "original": original,
-                "deleted": meta.get("DeletionDate", "")[:19],
+                "dt": dt,
+                "deleted": dt.strftime("%Y-%m-%d %H:%M") if dt else "",
                 "where": label,
                 "stored": stored,
                 "info": info,
-                "size": None,
+                "key": str(stored),
+                "is_dir": stored.is_dir() and not stored.is_symlink(),
+                "size": dir_size(stored),
+                "important": False,
             })
-    items.sort(key=lambda i: i["deleted"], reverse=True)
+    items.sort(key=lambda i: i["dt"] or datetime.min, reverse=True)
     return items
 
 
@@ -94,44 +134,97 @@ def human(n):
         n /= 1024
 
 
-class TrashUI(tk.Tk):
+def parse_size(text):
+    """'100MB' -> bytes. Raises ValueError on bad input."""
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]*)\s*", text)
+    if not m or m.group(2).lower() not in SIZE_UNITS:
+        raise ValueError(f"Size like 100MB or 2G, not '{text}'")
+    return float(m.group(1)) * SIZE_UNITS[m.group(2).lower()]
+
+
+def parse_age(text):
+    """'3d' -> seconds. Raises ValueError on bad input."""
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s*", text)
+    if not m or m.group(2).lower() not in AGE_UNITS:
+        raise ValueError(f"Time like 3d, 6h or 2w, not '{text}'")
+    return float(m.group(1)) * AGE_UNITS[m.group(2).lower()]
+
+
+class BigTrash(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Big Trash")
-        self.geometry("980x560")
-        self.minsize(720, 380)
-        icon = Path(__file__).with_name("big-trash-ui.png")
-        if icon.exists():
-            self._icon = tk.PhotoImage(file=str(icon))  # keep a reference or Tk drops it
+        self.geometry("1080x600")
+        self.minsize(820, 420)
+        if ICON.exists():
+            self._icon = tk.PhotoImage(file=str(ICON))  # keep a reference or Tk drops it
             self.iconphoto(True, self._icon)
+
         self.items = []
-        self.shown = []
+        self.by_key = {}
+        self.marks = load_marks()
+        self.sort_col, self.sort_rev = "deleted", True
+        self.headings = {"star": "★", "name": "Name", "where": "Trash on", "deleted": "Deleted",
+                         "size": "Size", "original": "Original location"}
+        self.keys = {
+            "star": lambda i: (not i["important"], i["name"].lower()),
+            "name": lambda i: i["name"].lower(),
+            "where": lambda i: i["where"],
+            "deleted": lambda i: i["dt"] or datetime.min,
+            "size": lambda i: i["size"],
+            "original": lambda i: i["original"].lower(),
+        }
 
-        top = ttk.Frame(self, padding=10)
-        top.pack(fill="x")
-        ttk.Label(top, text="Big Trash", font=("", 16, "bold")).pack(side="left")
-        self.summary = ttk.Label(top, text="")
+        head = ttk.Frame(self, padding=(10, 10, 10, 4))
+        head.pack(fill="x")
+        ttk.Label(head, text="Big Trash", font=("", 16, "bold")).pack(side="left")
+        self.summary = ttk.Label(head, text="")
         self.summary.pack(side="left", padx=12)
-        self.search = tk.StringVar()
-        self.search.trace_add("write", lambda *_: self.fill())
-        ttk.Entry(top, textvariable=self.search, width=28).pack(side="right")
-        ttk.Label(top, text="Search").pack(side="right", padx=6)
 
-        cols = ("name", "where", "deleted", "size", "original")
-        self.tree = ttk.Treeview(self, columns=cols, show="headings", selectmode="extended")
-        for c, text, w in (("name", "Name", 220), ("where", "Trash on", 110),
-                           ("deleted", "Deleted", 150), ("size", "Size", 90),
-                           ("original", "Original location", 330)):
-            self.tree.heading(c, text=text)
-            self.tree.column(c, width=w, anchor="e" if c == "size" else "w")
-        self.tree.pack(fill="both", expand=True, padx=10)
+        filt = ttk.Frame(self, padding=(10, 4))
+        filt.pack(fill="x")
+        self.search = tk.StringVar()
+        self.size_op, self.size_val = tk.StringVar(value="any"), tk.StringVar()
+        self.age_op, self.age_val = tk.StringVar(value="any"), tk.StringVar()
+        self.imp_only = tk.BooleanVar(value=False)
+        ttk.Label(filt, text="Search").pack(side="left")
+        ttk.Entry(filt, textvariable=self.search, width=24).pack(side="left", padx=(4, 14))
+        ttk.Label(filt, text="Size").pack(side="left")
+        ttk.Combobox(filt, textvariable=self.size_op, values=("any", ">", "<"), width=5,
+                     state="readonly").pack(side="left", padx=4)
+        ttk.Entry(filt, textvariable=self.size_val, width=9).pack(side="left", padx=(0, 14))
+        ttk.Label(filt, text="Deleted").pack(side="left")
+        ttk.Combobox(filt, textvariable=self.age_op, values=("any", ">", "<"), width=5,
+                     state="readonly").pack(side="left", padx=4)
+        ttk.Entry(filt, textvariable=self.age_val, width=9).pack(side="left", padx=(0, 14))
+        ttk.Checkbutton(filt, text="Important only", variable=self.imp_only,
+                        command=self.fill).pack(side="left")
+        ttk.Button(filt, text="Clear", command=self.clear_filters).pack(side="right")
+        for var in (self.search, self.size_op, self.size_val, self.age_op, self.age_val):
+            var.trace_add("write", lambda *_: self.fill())
+
+        body = ttk.Frame(self, padding=(10, 4))
+        body.pack(fill="both", expand=True)
+        cols = ("star", "name", "where", "deleted", "size", "original")
+        self.tree = ttk.Treeview(body, columns=cols, show="headings", selectmode="extended")
+        widths = {"star": 40, "name": 230, "where": 120, "deleted": 150, "size": 95, "original": 340}
+        for c in cols:
+            self.tree.heading(c, text=self.headings[c], command=lambda c=c: self.sort_by(c))
+            self.tree.column(c, width=widths[c], anchor="e" if c == "size" else
+                             ("center" if c == "star" else "w"))
+        scroll = ttk.Scrollbar(body, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scroll.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="left", fill="y")
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self.update_selection_status())
         self.tree.bind("<Double-1>", lambda _e: self.restore())
 
         bar = ttk.Frame(self, padding=10)
         bar.pack(fill="x")
         ttk.Button(bar, text="Restore", command=self.restore).pack(side="left")
         ttk.Button(bar, text="Restore to...", command=self.restore_to).pack(side="left", padx=6)
-        ttk.Button(bar, text="Delete forever", command=self.delete_selected).pack(side="left")
+        ttk.Button(bar, text="Toggle important ★", command=self.toggle_important).pack(side="left")
+        ttk.Button(bar, text="Delete forever", command=self.delete_selected).pack(side="left", padx=6)
         ttk.Button(bar, text="Empty trash", command=self.empty_all).pack(side="right")
         ttk.Button(bar, text="Refresh", command=self.reload).pack(side="right", padx=6)
 
@@ -139,6 +232,7 @@ class TrashUI(tk.Tk):
         self.status.pack(fill="x")
         self.bind("<Delete>", lambda _e: self.delete_selected())
         self.bind("<Return>", lambda _e: self.restore())
+        self.bind("<Control-a>", lambda _e: self.tree.selection_set(self.tree.get_children()))
         self.reload()
 
     # data
@@ -146,92 +240,187 @@ class TrashUI(tk.Tk):
         self.status.config(text="Reading trash folders...")
         self.update_idletasks()
         self.items = load_items()
+        self.marks = {m for m in self.marks if any(i["key"] == m for i in self.items)}
+        save_marks(self.marks)
         for it in self.items:
-            if it["size"] is None:
-                it["size"] = dir_size(it["stored"])
+            it["important"] = it["key"] in self.marks
+        self.by_key = {i["key"]: i for i in self.items}
         self.fill()
 
+    def passes(self, it, text_terms, size_test, age_test):
+        hay = f"{it['name']} {it['original']} {it['where']}".lower()
+        if any(t not in hay for t in text_terms):
+            return False
+        if self.imp_only.get() and not it["important"]:
+            return False
+        if size_test and not size_test(it["size"]):
+            return False
+        if age_test and not age_test(it["dt"]):
+            return False
+        return True
+
     def fill(self):
-        q = self.search.get().lower()
+        self.errors = []
+        terms = self.search.get().lower().split()
+        size_test = self.make_test(self.size_op.get(), self.size_val.get(), parse_size, "size")
+        age_test = self.make_test(self.age_op.get(), self.age_val.get(), parse_age, "deleted")
+        selected = set(self.tree.selection())
         self.tree.delete(*self.tree.get_children())
-        self.shown = [i for i in self.items if not q or q in i["name"].lower() or q in i["original"].lower()]
-        for idx, it in enumerate(self.shown):
-            self.tree.insert("", "end", iid=str(idx), values=(
-                it["name"], it["where"], it["deleted"].replace("T", " "), human(it["size"]), it["original"]))
+        shown = [i for i in self.items if self.passes(i, terms, size_test, age_test)]
+        shown.sort(key=self.keys[self.sort_col], reverse=self.sort_rev)
+        self.shown = shown
+        for it in shown:
+            self.tree.insert("", "end", iid=it["key"], values=(
+                "★" if it["important"] else "", it["name"], it["where"], it["deleted"],
+                human(it["size"]), it["original"]))
+        self.tree.selection_set([k for k in selected if self.tree.exists(k)])
+        for c, text in self.headings.items():
+            arrow = (" ▼" if self.sort_rev else " ▲") if c == self.sort_col else ""
+            self.tree.heading(c, text=text + arrow)
         total = sum(i["size"] for i in self.items)
-        self.summary.config(text=f"{len(self.items)} items, {human(total)}")
-        self.status.config(text=f"Showing {len(self.shown)} of {len(self.items)}. "
-                                "Double-click or Enter to restore. Del deletes forever.")
+        self.summary.config(text=f"{len(self.items)} items, {human(total)} in trash")
+        msg = f"Showing {len(shown)} of {len(self.items)}"
+        if self.errors:
+            msg += "   ⚠ " + "; ".join(self.errors)
+        self.status.config(text=msg)
+        self.update_selection_status()
+
+    def make_test(self, op, text, parse, what):
+        if op == "any" or not text.strip():
+            return None
+        try:
+            limit = parse(text)
+        except ValueError as e:
+            self.errors.append(f"{what} filter ignored: {e}")
+            return None
+        now = datetime.now()
+        if what == "size":
+            return (lambda s: s > limit) if op == ">" else (lambda s: s < limit)
+        # deleted: "> 3d" means deleted more than 3d ago; "< 3d" means within the last 3d
+        def age_ok(dt):
+            if dt is None:
+                return False
+            age = (now - dt).total_seconds()
+            return age > limit if op == ">" else age < limit
+        return age_ok
+
+    def clear_filters(self):
+        self.search.set("")
+        self.size_op.set("any")
+        self.size_val.set("")
+        self.age_op.set("any")
+        self.age_val.set("")
+        self.imp_only.set(False)
+
+    def sort_by(self, col):
+        if self.sort_col == col:
+            self.sort_rev = not self.sort_rev
+        else:
+            self.sort_col, self.sort_rev = col, col in ("deleted", "size")
+        self.fill()
 
     def selected(self):
-        return [self.shown[int(i)] for i in self.tree.selection()]
+        return [self.by_key[k] for k in self.tree.selection() if k in self.by_key]
+
+    def update_selection_status(self):
+        sel = self.selected()
+        shown_size = sum(i["size"] for i in self.shown)
+        if not sel:
+            self.summary.config(text=f"{len(self.items)} items, {human(sum(i['size'] for i in self.items))} in trash"
+                                     f"   ·   showing {human(shown_size)}")
+            return
+        folders = sum(1 for i in sel if i["is_dir"])
+        files = len(sel) - folders
+        total = sum(i["size"] for i in sel)
+        self.summary.config(text=f"Selected {len(sel)} ({files} file{'s' if files != 1 else ''}, "
+                                 f"{folders} folder{'s' if folders != 1 else ''}): {human(total)}")
 
     # actions
+    def forget(self, items):
+        self.marks -= {i["key"] for i in items}
+        save_marks(self.marks)
+
     def restore(self, target=None):
         sel = self.selected()
         if not sel:
-            return messagebox.showinfo("Trash", "Select something first.")
+            return messagebox.showinfo("Big Trash", "Select something first.")
         for it in sel:
-            dest = target or it["original"]
-            if not dest:
-                messagebox.showerror("Trash", f"Unknown original path for {it['name']}. Use 'Restore to...'.")
+            dest = Path(target or it["original"]) if (target or it["original"]) else None
+            if dest is None:
+                messagebox.showerror("Big Trash", f"Unknown original path for {it['name']}. Use 'Restore to...'.")
                 continue
-            dest = Path(dest)
             if target is None and not dest.parent.exists():
-                ok = messagebox.askyesno("Trash", f"The folder {dest.parent} no longer exists.\n"
-                                                  "Recreate it and restore there?")
-                if not ok:
+                if not messagebox.askyesno("Big Trash", f"The folder {dest.parent} no longer exists.\n"
+                                                        "Recreate it and restore there?"):
                     continue
                 dest.parent.mkdir(parents=True, exist_ok=True)
             if dest.exists() or dest.is_symlink():
                 dest = dest.with_name(f"{dest.stem} (restored){dest.suffix}")
-            try:
-                shutil.move(str(it["stored"]), str(dest))
-                it["info"].unlink(missing_ok=True)
-            except OSError as e:
-                messagebox.showerror("Trash", f"Could not restore {it['name']}:\n{e}")
+            self.move_out(it, dest)
         self.reload()
 
     def restore_to(self):
         sel = self.selected()
         if not sel:
-            return messagebox.showinfo("Trash", "Select something first.")
+            return messagebox.showinfo("Big Trash", "Select something first.")
         folder = simpledialog.askstring("Restore to", "Full path of the folder to restore into:",
                                         initialvalue=str(Path.home() / "Restored"), parent=self)
         if not folder:
             return
         Path(folder).mkdir(parents=True, exist_ok=True)
-        dest_dir = Path(folder)
         for it in sel:
-            target = dest_dir / it["name"]
-            try:
-                if target.exists() or target.is_symlink():
-                    target = target.with_name(f"{target.stem} (restored){target.suffix}")
-                shutil.move(str(it["stored"]), str(target))
-                it["info"].unlink(missing_ok=True)
-            except OSError as e:
-                messagebox.showerror("Trash", f"Could not restore {it['name']}:\n{e}")
+            target = Path(folder) / it["name"]
+            if target.exists() or target.is_symlink():
+                target = target.with_name(f"{target.stem} (restored){target.suffix}")
+            self.move_out(it, target)
         self.reload()
+
+    def move_out(self, it, dest):
+        try:
+            shutil.move(str(it["stored"]), str(dest))
+            it["info"].unlink(missing_ok=True)
+            self.forget([it])
+        except OSError as e:
+            messagebox.showerror("Big Trash", f"Could not restore {it['name']}:\n{e}")
+
+    def toggle_important(self):
+        sel = self.selected()
+        if not sel:
+            return messagebox.showinfo("Big Trash", "Select something first.")
+        make = not all(i["important"] for i in sel)
+        for it in sel:
+            it["important"] = make
+            (self.marks.add if make else self.marks.discard)(it["key"])
+        save_marks(self.marks)
+        self.fill()
 
     def delete_selected(self):
         sel = self.selected()
         if not sel:
-            return messagebox.showinfo("Trash", "Select something first.")
+            return messagebox.showinfo("Big Trash", "Select something first.")
+        kept = [i for i in sel if i["important"]]
+        note = f"\n{len(kept)} of them are marked important." if kept else ""
         size = human(sum(i["size"] for i in sel))
         if not messagebox.askyesno("Delete forever",
-                                   f"Delete {len(sel)} item(s) ({size}) permanently?\nThis cannot be undone."):
+                                   f"Delete {len(sel)} item(s) ({size}) permanently?{note}\n"
+                                   "This cannot be undone."):
             return
         self.purge(sel)
 
     def empty_all(self):
         if not self.items:
-            return messagebox.showinfo("Trash", "Trash is already empty.")
-        size = human(sum(i["size"] for i in self.items))
+            return messagebox.showinfo("Big Trash", "Trash is already empty.")
+        todo = [i for i in self.items if not i["important"]]
+        kept = len(self.items) - len(todo)
+        if not todo:
+            return messagebox.showinfo("Big Trash", "Everything left is marked important, so nothing was emptied.")
+        size = human(sum(i["size"] for i in todo))
+        keep_note = f"\n{kept} important item(s) will be kept." if kept else ""
         if not messagebox.askyesno("Empty trash",
-                                   f"Permanently delete everything in every trash ({len(self.items)} items, {size})?\n"
-                                   "This cannot be undone."):
+                                   f"Permanently delete {len(todo)} item(s) ({size}) from every trash?"
+                                   f"{keep_note}\nThis cannot be undone."):
             return
-        self.purge(list(self.items))
+        self.purge(todo)
 
     def purge(self, items):
         for it in items:
@@ -243,9 +432,10 @@ class TrashUI(tk.Tk):
                     p.unlink()
                 it["info"].unlink(missing_ok=True)
             except OSError as e:
-                messagebox.showerror("Trash", f"Could not delete {it['name']}:\n{e}")
+                messagebox.showerror("Big Trash", f"Could not delete {it['name']}:\n{e}")
+        self.forget(items)
         self.reload()
 
 
 if __name__ == "__main__":
-    TrashUI().mainloop()
+    BigTrash().mainloop()

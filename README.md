@@ -53,7 +53,13 @@ Memory log tray icon (turn on "Start at login" in its menu to autostart):
 
 ## Big Trash
 
-One window that lists every trash on the machine (home, `/`, the data disks), with restore, restore-to, delete forever and empty all. It reads the trash folders directly, so it works with `trash-put` and GNOME Files alike.
+One window that lists every trash on the machine (home, `/`, the data disks). It reads the trash folders directly, so it works with `trash-put` and GNOME Files alike.
+
+- Search: every word must match the name, original path or trash name.
+- Filters: `Size` and `Deleted` take an operator and a value, such as `> 100MB`, `< 2G`, `> 3d` (deleted more than 3 days ago) or `< 6h` (deleted in the last 6 hours). Units: B, KB, MB, GB, TB; m, h, d, w, mo, y.
+- Sort: click any column heading. Click again to reverse.
+- Selected items: the header shows the count, files and folders, and total size.
+- Important: `Toggle important ★` marks items. Empty trash skips them. The marks are stored in `~/.local/state/big-trash/important.json`.
 
 ```bash
 "$SHCRIPTS_DIR/scripts/desktop/setup-big-trash-ui.sh"   # writes the desktop entry (~/.local/share/applications/big-trash-ui.desktop) and icon; --revert removes them
