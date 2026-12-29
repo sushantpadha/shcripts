@@ -53,19 +53,10 @@ Memory log tray icon (turn on "Start at login" in its menu to autostart):
 
 ## Big Trash
 
-One window that lists every trash on the machine (home, `/`, the data disks). It reads the trash folders directly, so it works with `trash-put` and GNOME Files alike.
-
-- Search: every word must match the name, original path or trash name.
-- Filters: `Size` and `Deleted` take an operator and a value, such as `> 100MB`, `< 2G`, `> 3d` (deleted more than 3 days ago) or `< 6h` (deleted in the last 6 hours). Units: B, KB, MB, GB, TB; m, h, d, w, mo, y.
-- Sort: click any column heading. Click again to reverse.
-- Selected items: the header shows the count, files and folders, and total size.
-- Important: `Toggle important ★` marks items. Empty trash skips them. The marks are stored in `~/.local/state/big-trash/important.json`.
-- Deleting is never one click. Delete forever and Empty trash open an "Are you sure?" window with the item count, total size, the oldest and newest deletion dates and a list of the items. "No, keep them" is the default: Enter and Escape say no.
-- Double-click does nothing. Enter restores (moves back, nothing is removed).
+Window for every trash on the machine. Filters take `> 100MB`, `< 2G`, `> 3d` (older than 3 days) or `< 6h` (last 6 hours). Deleting always asks first, with No as the default. Important marks are kept in `~/.local/state/big-trash/important.json`.
 
 ```bash
-"$SHCRIPTS_DIR/scripts/desktop/setup-big-trash-ui.sh"   # writes the desktop entry (~/.local/share/applications/big-trash-ui.desktop) and icon; --revert removes them
-/usr/bin/python3 "$SHCRIPTS_DIR/scripts/desktop/big-trash-ui.py"   # run it directly
+"$SHCRIPTS_DIR/scripts/desktop/setup-big-trash-ui.sh"   # app menu entry; --revert removes it
 ```
 
 ## Configuration
