@@ -17,6 +17,8 @@ One line per script. Open the script itself for usage and details.
 - `fzf-copy.sh`: fuzzy-pick a file under `~` and copy its full path to the clipboard.
 - `green-adblock.sh`: start Spotify with the spotify-adblock library preloaded.
 - `setup-t3code-tray.sh`: install the T3 Code tray and start it at login (`--revert` removes it).
+- `big-trash-ui.py`: one window for every trash on this machine (home, `/`, `/mnt/data`, `/mnt/linuxdata`, `/scratch`). Restore, restore to a folder, delete forever or empty all. Stdlib only, no args.
+- `setup-big-trash-ui.sh`: write the desktop entry `big-trash-ui.desktop` and install the icon (`big-trash-ui.png`), so Big Trash shows in the app menu. `--revert` removes both.
 
 ## scripts/app/ (Minecraft server)
 

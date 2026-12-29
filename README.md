@@ -51,6 +51,15 @@ Memory log tray icon (turn on "Start at login" in its menu to autostart):
 "$SHCRIPTS_DIR/scripts/memory/start-memlog-service.sh"
 ```
 
+## Big Trash
+
+One window that lists every trash on the machine (home, `/`, the data disks), with restore, restore-to, delete forever and empty all. It reads the trash folders directly, so it works with `trash-put` and GNOME Files alike.
+
+```bash
+"$SHCRIPTS_DIR/scripts/desktop/setup-big-trash-ui.sh"   # writes the desktop entry (~/.local/share/applications/big-trash-ui.desktop) and icon; --revert removes them
+/usr/bin/python3 "$SHCRIPTS_DIR/scripts/desktop/big-trash-ui.py"   # run it directly
+```
+
 ## Configuration
 
 Secrets, machine values (IPs, users, paths) and tunables go in `.env`, which is gitignored. `.env.example` lists every variable with a placeholder or default.
