@@ -60,6 +60,8 @@ One window that lists every trash on the machine (home, `/`, the data disks). It
 - Sort: click any column heading. Click again to reverse.
 - Selected items: the header shows the count, files and folders, and total size.
 - Important: `Toggle important ★` marks items. Empty trash skips them. The marks are stored in `~/.local/state/big-trash/important.json`.
+- Deleting is never one click. Delete forever and Empty trash open an "Are you sure?" window with the item count, total size, the oldest and newest deletion dates and a list of the items. "No, keep them" is the default: Enter and Escape say no.
+- Double-click does nothing. Enter restores (moves back, nothing is removed).
 
 ```bash
 "$SHCRIPTS_DIR/scripts/desktop/setup-big-trash-ui.sh"   # writes the desktop entry (~/.local/share/applications/big-trash-ui.desktop) and icon; --revert removes them

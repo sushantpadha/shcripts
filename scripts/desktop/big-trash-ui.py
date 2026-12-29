@@ -26,6 +26,18 @@ UID = os.getuid()
 HOME_TRASH = Path.home() / ".local/share/Trash"
 STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "big-trash" / "important.json"
 ICON = Path(__file__).with_name("big-trash-ui.png")
+LIST_LIMIT = 25  # rows shown in the delete confirmation before "and N more"
+
+# colours
+BG = "#f5f6f8"
+FG = "#1f2328"
+MUTED = "#6e7781"
+ACCENT = "#0969da"       # blue: folders, selection summary
+GREEN = "#1a7f37"        # restore, recent deletions
+RED = "#cf222e"          # delete forever, warnings
+AMBER_BG = "#fff1c2"     # important rows
+AMBER_FG = "#7d4e00"
+ROW_FOLDER = "#0550ae"
 
 SIZE_UNITS = {"": 1, "b": 1, "k": 1024, "kb": 1024, "m": 1024**2, "mb": 1024**2,
               "g": 1024**3, "gb": 1024**3, "t": 1024**4, "tb": 1024**4}
@@ -150,15 +162,90 @@ def parse_age(text):
     return float(m.group(1)) * AGE_UNITS[m.group(2).lower()]
 
 
+class ConfirmDelete(tk.Toplevel):
+    """Ask before any permanent delete. 'No' is the default: Enter and Escape both say no."""
+
+    def __init__(self, parent, title, items, kept=0):
+        super().__init__(parent)
+        self.title(title)
+        self.configure(bg=BG)
+        self.result = False
+        self.transient(parent)
+        ordered = sorted(items, key=lambda i: i["dt"] or datetime.min)
+        total = sum(i["size"] for i in items)
+        oldest = ordered[0]["deleted"] if ordered else "-"
+        newest = ordered[-1]["deleted"] if ordered else "-"
+        folders = sum(1 for i in items if i["is_dir"])
+
+        ttk.Label(self, text="Are you sure?", font=("", 15, "bold"), foreground=RED,
+                  background=BG).pack(anchor="w", padx=16, pady=(14, 2))
+        ttk.Label(self, text="This deletes the files for good. It cannot be undone.",
+                  background=BG, foreground=FG).pack(anchor="w", padx=16)
+        stats = (f"{len(items)} item(s)  ·  {folders} folder(s)  ·  {human(total)}\n"
+                 f"Deleted from {oldest}  to  {newest}")
+        ttk.Label(self, text=stats, background=BG, foreground=ACCENT,
+                  font=("", 11, "bold")).pack(anchor="w", padx=16, pady=(8, 6))
+        if kept:
+            ttk.Label(self, text=f"{kept} important item(s) will be kept.", background=BG,
+                      foreground=AMBER_FG).pack(anchor="w", padx=16)
+
+        frame = ttk.Frame(self)
+        frame.pack(fill="both", expand=True, padx=16, pady=6)
+        lines = [f"{i['name']}   {human(i['size'])}   {i['deleted']}   {i['original']}"
+                 for i in ordered[:LIST_LIMIT]]
+        if len(ordered) > LIST_LIMIT:
+            lines.append(f"... and {len(ordered) - LIST_LIMIT} more")
+        text = tk.Text(frame, height=min(len(lines), 12) or 1, width=110, wrap="none",
+                       bg="white", fg=FG, relief="flat", borderwidth=1)
+        text.insert("1.0", "\n".join(lines))
+        text.configure(state="disabled")
+        text.pack(side="left", fill="both", expand=True)
+
+        bar = ttk.Frame(self)
+        bar.pack(fill="x", padx=16, pady=(6, 14))
+        no = tk.Button(bar, text="No, keep them", width=16, bg=GREEN, fg="white",
+                       activebackground="#116329", activeforeground="white", relief="flat",
+                       font=("", 11, "bold"), command=self.say_no)
+        no.pack(side="right")
+        tk.Button(bar, text="Yes, delete forever", width=20, bg="white", fg=RED,
+                  activebackground="#ffebe9", relief="flat", highlightthickness=1,
+                  highlightbackground=RED, command=self.say_yes).pack(side="right", padx=8)
+        self.bind("<Escape>", lambda _e: self.say_no())
+        self.bind("<Return>", lambda _e: self.say_no())
+        self.protocol("WM_DELETE_WINDOW", self.say_no)
+        no.focus_set()
+        self.grab_set()
+        self.wait_window()
+
+    def say_no(self):
+        self.result = False
+        self.destroy()
+
+    def say_yes(self):
+        self.result = True
+        self.destroy()
+
+
 class BigTrash(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Big Trash")
         self.geometry("1080x600")
         self.minsize(820, 420)
+        self.configure(bg=BG)
         if ICON.exists():
             self._icon = tk.PhotoImage(file=str(ICON))  # keep a reference or Tk drops it
             self.iconphoto(True, self._icon)
+        style = ttk.Style(self)
+        style.theme_use("clam")
+        style.configure(".", background=BG, foreground=FG)
+        style.configure("Treeview", background="white", fieldbackground="white", foreground=FG, rowheight=24)
+        style.configure("Treeview.Heading", background="#e6e9ee", foreground=FG, font=("", 10, "bold"))
+        style.map("Treeview", background=[("selected", "#b6d7ff")], foreground=[("selected", FG)])
+        style.configure("Restore.TButton", foreground=GREEN, font=("", 10, "bold"))
+        style.configure("Danger.TButton", foreground=RED, font=("", 10, "bold"))
+        style.configure("Empty.TButton", foreground="white", background=RED, font=("", 10, "bold"))
+        style.map("Empty.TButton", background=[("active", "#a40e26")])
 
         self.items = []
         self.by_key = {}
@@ -216,21 +303,25 @@ class BigTrash(tk.Tk):
         self.tree.configure(yscrollcommand=scroll.set)
         self.tree.pack(side="left", fill="both", expand=True)
         scroll.pack(side="left", fill="y")
+        self.tree.tag_configure("important", background=AMBER_BG, foreground=AMBER_FG)
+        self.tree.tag_configure("folder", foreground=ROW_FOLDER)
+        self.tree.tag_configure("recent", foreground=GREEN)
+        self.tree.tag_configure("old", foreground=MUTED)
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self.update_selection_status())
-        self.tree.bind("<Double-1>", lambda _e: self.restore())
 
         bar = ttk.Frame(self, padding=10)
         bar.pack(fill="x")
-        ttk.Button(bar, text="Restore", command=self.restore).pack(side="left")
-        ttk.Button(bar, text="Restore to...", command=self.restore_to).pack(side="left", padx=6)
+        ttk.Button(bar, text="Restore", style="Restore.TButton", command=self.restore).pack(side="left")
+        ttk.Button(bar, text="Restore to...", style="Restore.TButton", command=self.restore_to).pack(side="left", padx=6)
         ttk.Button(bar, text="Toggle important ★", command=self.toggle_important).pack(side="left")
-        ttk.Button(bar, text="Delete forever", command=self.delete_selected).pack(side="left", padx=6)
-        ttk.Button(bar, text="Empty trash", command=self.empty_all).pack(side="right")
+        ttk.Button(bar, text="Delete forever", style="Danger.TButton", command=self.delete_selected).pack(side="left", padx=6)
+        ttk.Button(bar, text="Empty trash", style="Empty.TButton", command=self.empty_all).pack(side="right")
         ttk.Button(bar, text="Refresh", command=self.reload).pack(side="right", padx=6)
 
-        self.status = ttk.Label(self, text="", padding=(10, 0, 10, 8))
+        self.status = ttk.Label(self, text="", padding=(10, 0, 10, 8), foreground=MUTED)
         self.status.pack(fill="x")
-        self.bind("<Delete>", lambda _e: self.delete_selected())
+        # Deliberately no double-click action and no Delete-key shortcut: deleting always goes
+        # through the Are you sure? dialog. Enter restores (moves back, nothing is removed).
         self.bind("<Return>", lambda _e: self.restore())
         self.bind("<Control-a>", lambda _e: self.tree.selection_set(self.tree.get_children()))
         self.reload()
@@ -269,8 +360,18 @@ class BigTrash(tk.Tk):
         shown = [i for i in self.items if self.passes(i, terms, size_test, age_test)]
         shown.sort(key=self.keys[self.sort_col], reverse=self.sort_rev)
         self.shown = shown
+        now = datetime.now()
         for it in shown:
-            self.tree.insert("", "end", iid=it["key"], values=(
+            tags = []
+            if it["important"]:
+                tags.append("important")
+            if it["is_dir"]:
+                tags.append("folder")
+            if it["dt"]:
+                age = now - it["dt"]
+                tags.append("recent" if age < timedelta(days=1) else "old" if age > timedelta(days=30) else "")
+            tags = [t for t in tags if t]
+            self.tree.insert("", "end", iid=it["key"], tags=tags, values=(
                 "★" if it["important"] else "", it["name"], it["where"], it["deleted"],
                 human(it["size"]), it["original"]))
         self.tree.selection_set([k for k in selected if self.tree.exists(k)])
@@ -398,14 +499,12 @@ class BigTrash(tk.Tk):
         sel = self.selected()
         if not sel:
             return messagebox.showinfo("Big Trash", "Select something first.")
-        kept = [i for i in sel if i["important"]]
-        note = f"\n{len(kept)} of them are marked important." if kept else ""
-        size = human(sum(i["size"] for i in sel))
-        if not messagebox.askyesno("Delete forever",
-                                   f"Delete {len(sel)} item(s) ({size}) permanently?{note}\n"
-                                   "This cannot be undone."):
-            return
-        self.purge(sel)
+        kept = sum(1 for i in sel if i["important"])
+        todo = [i for i in sel if not i["important"]]
+        if not todo:
+            return messagebox.showinfo("Big Trash", "All selected items are marked important. Unmark them to delete.")
+        if ConfirmDelete(self, "Delete forever?", todo, kept=kept).result:
+            self.purge(todo)
 
     def empty_all(self):
         if not self.items:
@@ -414,13 +513,8 @@ class BigTrash(tk.Tk):
         kept = len(self.items) - len(todo)
         if not todo:
             return messagebox.showinfo("Big Trash", "Everything left is marked important, so nothing was emptied.")
-        size = human(sum(i["size"] for i in todo))
-        keep_note = f"\n{kept} important item(s) will be kept." if kept else ""
-        if not messagebox.askyesno("Empty trash",
-                                   f"Permanently delete {len(todo)} item(s) ({size}) from every trash?"
-                                   f"{keep_note}\nThis cannot be undone."):
-            return
-        self.purge(todo)
+        if ConfirmDelete(self, "Empty trash?", todo, kept=kept).result:
+            self.purge(todo)
 
     def purge(self, items):
         for it in items:
