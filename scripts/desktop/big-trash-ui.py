@@ -16,9 +16,13 @@ import json
 import os
 import re
 import shutil
+import stat
+import subprocess
 import tkinter as tk
 from datetime import datetime, timedelta
 from pathlib import Path
+from queue import Empty, SimpleQueue
+from threading import Event, Thread
 from tkinter import messagebox, simpledialog, ttk
 from urllib.parse import unquote
 
@@ -71,11 +75,11 @@ def trash_dirs():
     return found
 
 
-def dir_size(p):
-    if p.is_symlink() or p.is_file():
-        return p.lstat().st_size
+def dir_size(p, cancelled):
     total = 0
     for root, _dirs, files in os.walk(p):
+        if cancelled.is_set():
+            break
         for name in files:
             try:
                 total += os.lstat(os.path.join(root, name)).st_size
@@ -103,18 +107,24 @@ def load_items():
     items = []
     for label, topdir, tdir in trash_dirs():
         info_dir, files_dir = tdir / "info", tdir / "files"
-        if not info_dir.is_dir() or not files_dir.is_dir():
+        if not files_dir.is_dir():
             continue
-        for info in info_dir.glob("*.trashinfo"):
+        for stored in files_dir.iterdir():
+            try:
+                attrs = stored.lstat()
+            except FileNotFoundError:
+                continue
+            name = stored.name
+            info = info_dir / (name + ".trashinfo")
+            try:
+                lines = info.read_text(errors="replace").splitlines()
+            except OSError:
+                lines = []
             meta = {}
-            for line in info.read_text(errors="replace").splitlines():
+            for line in lines:
                 if "=" in line:
                     k, v = line.split("=", 1)
                     meta[k.strip()] = v.strip()
-            name = info.name[: -len(".trashinfo")]
-            stored = files_dir / name
-            if not (stored.exists() or stored.is_symlink()):
-                continue
             original = unquote(meta.get("Path", ""))
             if original and not original.startswith("/") and topdir is not None:
                 original = str(topdir / original)  # spec: relative paths are relative to the volume
@@ -122,6 +132,7 @@ def load_items():
                 dt = datetime.fromisoformat(meta.get("DeletionDate", "")[:19])
             except ValueError:
                 dt = None
+            is_dir = stat.S_ISDIR(attrs.st_mode)
             items.append({
                 "name": name,
                 "original": original,
@@ -131,8 +142,8 @@ def load_items():
                 "stored": stored,
                 "info": info,
                 "key": str(stored),
-                "is_dir": stored.is_dir() and not stored.is_symlink(),
-                "size": dir_size(stored),
+                "is_dir": is_dir,
+                "size": None if is_dir else attrs.st_size,
                 "important": False,
             })
     items.sort(key=lambda i: i["dt"] or datetime.min, reverse=True)
@@ -144,6 +155,11 @@ def human(n):
         if n < 1024 or unit == "TB":
             return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
         n /= 1024
+
+
+def total_size(items):
+    total = human(sum(i["size"] or 0 for i in items))
+    return f"{total} measured" if any(i["size"] is None for i in items) else total
 
 
 def parse_size(text):
@@ -172,17 +188,22 @@ class ConfirmDelete(tk.Toplevel):
         self.result = False
         self.transient(parent)
         ordered = sorted(items, key=lambda i: i["dt"] or datetime.min)
-        total = sum(i["size"] for i in items)
-        oldest = ordered[0]["deleted"] if ordered else "-"
-        newest = ordered[-1]["deleted"] if ordered else "-"
+        dates = [i["deleted"] for i in ordered if i["dt"] is not None]
+        unknown = len(items) - len(dates)
+        date_summary = "Deletion dates unknown"
+        if dates:
+            date_summary = (f"Deleted {dates[0]}" if dates[0] == dates[-1] else
+                            f"Deleted from {dates[0]} to {dates[-1]}")
+            if unknown:
+                date_summary += f"  ·  Unknown date for {unknown} item(s)"
         folders = sum(1 for i in items if i["is_dir"])
 
         ttk.Label(self, text="Are you sure?", font=("", 15, "bold"), foreground=RED,
                   background=BG).pack(anchor="w", padx=16, pady=(14, 2))
         ttk.Label(self, text="This deletes the files for good. It cannot be undone.",
                   background=BG, foreground=FG).pack(anchor="w", padx=16)
-        stats = (f"{len(items)} item(s)  ·  {folders} folder(s)  ·  {human(total)}\n"
-                 f"Deleted from {oldest}  to  {newest}")
+        stats = (f"{len(items)} item(s)  ·  {folders} folder(s)  ·  {total_size(items)}\n"
+                 f"{date_summary}")
         ttk.Label(self, text=stats, background=BG, foreground=ACCENT,
                   font=("", 11, "bold")).pack(anchor="w", padx=16, pady=(8, 6))
         if kept:
@@ -191,7 +212,8 @@ class ConfirmDelete(tk.Toplevel):
 
         frame = ttk.Frame(self)
         frame.pack(fill="both", expand=True, padx=16, pady=6)
-        lines = [f"{i['name']}   {human(i['size'])}   {i['deleted']}   {i['original']}"
+        lines = [f"{i['name']}   {human(i['size']) if i['size'] is not None else 'Calculating size…'}"
+                 f"   {i['deleted'] or 'Unknown date'}   {i['original']}"
                  for i in ordered[:LIST_LIMIT]]
         if len(ordered) > LIST_LIMIT:
             lines.append(f"... and {len(ordered) - LIST_LIMIT} more")
@@ -249,6 +271,7 @@ class BigTrash(tk.Tk):
 
         self.items = []
         self.by_key = {}
+        self.size_scan = None
         self.marks = load_marks()
         self.sort_col, self.sort_rev = "deleted", True
         self.headings = {"star": "★", "name": "Name", "where": "Trash on", "deleted": "Deleted",
@@ -258,7 +281,7 @@ class BigTrash(tk.Tk):
             "name": lambda i: i["name"].lower(),
             "where": lambda i: i["where"],
             "deleted": lambda i: i["dt"] or datetime.min,
-            "size": lambda i: i["size"],
+            "size": lambda i: -1 if i["size"] is None else i["size"],
             "original": lambda i: i["original"].lower(),
         }
 
@@ -322,12 +345,15 @@ class BigTrash(tk.Tk):
         self.status.pack(fill="x")
         # Deliberately no double-click action and no Delete-key shortcut: deleting always goes
         # through the Are you sure? dialog. Enter restores (moves back, nothing is removed).
-        self.bind("<Return>", lambda _e: self.restore())
-        self.bind("<Control-a>", lambda _e: self.tree.selection_set(self.tree.get_children()))
+        self.tree.bind("<Return>", lambda _e: self.restore())
+        self.tree.bind("<Control-a>", lambda _e: self.tree.selection_set(self.tree.get_children()))
         self.reload()
 
     # data
     def reload(self):
+        if self.size_scan is not None:
+            self.size_scan.set()
+            self.size_scan = None
         self.status.config(text="Reading trash folders...")
         self.update_idletasks()
         self.items = load_items()
@@ -336,7 +362,39 @@ class BigTrash(tk.Tk):
         for it in self.items:
             it["important"] = it["key"] in self.marks
         self.by_key = {i["key"]: i for i in self.items}
+        folders = [i["stored"] for i in self.items if i["is_dir"]]
+        if folders:
+            self.size_scan = Event()
         self.fill()
+        if folders:
+            self.scan_sizes(folders, self.size_scan)
+
+    def scan_sizes(self, folders, cancelled):
+        results = SimpleQueue()
+
+        def scan():
+            sizes = {}
+            for folder in folders:
+                if cancelled.is_set():
+                    return
+                sizes[str(folder)] = dir_size(folder, cancelled)
+            results.put(sizes)
+
+        def finish():
+            if cancelled.is_set():
+                return
+            try:
+                sizes = results.get_nowait()
+            except Empty:
+                self.after(50, finish)
+                return
+            for key, size in sizes.items():
+                self.by_key[key]["size"] = size
+            self.size_scan = None
+            self.fill()
+
+        Thread(target=scan, daemon=True).start()
+        self.after(50, finish)
 
     def passes(self, it, text_terms, size_test, age_test):
         hay = f"{it['name']} {it['original']} {it['where']}".lower()
@@ -344,7 +402,7 @@ class BigTrash(tk.Tk):
             return False
         if self.imp_only.get() and not it["important"]:
             return False
-        if size_test and not size_test(it["size"]):
+        if size_test and (it["size"] is None or not size_test(it["size"])):
             return False
         if age_test and not age_test(it["dt"]):
             return False
@@ -373,14 +431,14 @@ class BigTrash(tk.Tk):
             tags = [t for t in tags if t]
             self.tree.insert("", "end", iid=it["key"], tags=tags, values=(
                 "★" if it["important"] else "", it["name"], it["where"], it["deleted"],
-                human(it["size"]), it["original"]))
+                "…" if it["size"] is None else human(it["size"]), it["original"]))
         self.tree.selection_set([k for k in selected if self.tree.exists(k)])
         for c, text in self.headings.items():
             arrow = (" ▼" if self.sort_rev else " ▲") if c == self.sort_col else ""
             self.tree.heading(c, text=text + arrow)
-        total = sum(i["size"] for i in self.items)
-        self.summary.config(text=f"{len(self.items)} items, {human(total)} in trash")
         msg = f"Showing {len(shown)} of {len(self.items)}"
+        if self.size_scan is not None:
+            msg += "   ·   Calculating folder sizes…"
         if self.errors:
             msg += "   ⚠ " + "; ".join(self.errors)
         self.status.config(text=msg)
@@ -406,12 +464,12 @@ class BigTrash(tk.Tk):
         return age_ok
 
     def clear_filters(self):
+        self.imp_only.set(False)
         self.search.set("")
         self.size_op.set("any")
         self.size_val.set("")
         self.age_op.set("any")
         self.age_val.set("")
-        self.imp_only.set(False)
 
     def sort_by(self, col):
         if self.sort_col == col:
@@ -425,16 +483,14 @@ class BigTrash(tk.Tk):
 
     def update_selection_status(self):
         sel = self.selected()
-        shown_size = sum(i["size"] for i in self.shown)
         if not sel:
-            self.summary.config(text=f"{len(self.items)} items, {human(sum(i['size'] for i in self.items))} in trash"
-                                     f"   ·   showing {human(shown_size)}")
+            self.summary.config(text=f"{len(self.items)} items, {total_size(self.items)} in trash"
+                                     f"   ·   showing {total_size(self.shown)}")
             return
         folders = sum(1 for i in sel if i["is_dir"])
         files = len(sel) - folders
-        total = sum(i["size"] for i in sel)
         self.summary.config(text=f"Selected {len(sel)} ({files} file{'s' if files != 1 else ''}, "
-                                 f"{folders} folder{'s' if folders != 1 else ''}): {human(total)}")
+                                 f"{folders} folder{'s' if folders != 1 else ''}): {total_size(sel)}")
 
     # actions
     def forget(self, items):
@@ -455,8 +511,6 @@ class BigTrash(tk.Tk):
                                                         "Recreate it and restore there?"):
                     continue
                 dest.parent.mkdir(parents=True, exist_ok=True)
-            if dest.exists() or dest.is_symlink():
-                dest = dest.with_name(f"{dest.stem} (restored){dest.suffix}")
             self.move_out(it, dest)
         self.reload()
 
@@ -470,15 +524,25 @@ class BigTrash(tk.Tk):
             return
         Path(folder).mkdir(parents=True, exist_ok=True)
         for it in sel:
-            target = Path(folder) / it["name"]
-            if target.exists() or target.is_symlink():
-                target = target.with_name(f"{target.stem} (restored){target.suffix}")
-            self.move_out(it, target)
+            self.move_out(it, Path(folder) / it["name"])
         self.reload()
 
     def move_out(self, it, dest):
+        target = dest
+        number = 1
+        while os.path.lexists(target):
+            suffix = "restored" if number == 1 else f"restored {number}"
+            target = dest.with_name(f"{dest.stem} ({suffix}){dest.suffix}")
+            number += 1
         try:
-            shutil.move(str(it["stored"]), str(dest))
+            result = subprocess.run(
+                ["mv", "--no-clobber", "--no-target-directory", "--", it["stored"], target],
+                capture_output=True, text=True, errors="replace",
+            )
+            if result.returncode:
+                raise OSError(result.stderr.strip() or f"Could not move to {target}")
+            if os.path.lexists(it["stored"]):
+                raise OSError(f"Could not move to {target}. The item is still in Trash.")
             it["info"].unlink(missing_ok=True)
             self.forget([it])
         except OSError as e:
