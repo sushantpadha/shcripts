@@ -2,7 +2,7 @@
 
 My scripts and system configs for one Linux laptop (Ubuntu, GNOME), with a terminal launcher to browse and run them.
 
-What each script does: [GLOSSARY.md](GLOSSARY.md). Details live in each script's header.
+[Browse the scripts](GLOSSARY.md). Details live in each script's header.
 
 Notes on the laptop itself (hardware, disk layout, where things live, services, the NVIDIA/CUDA setup) are in my vault at `/mnt/data/vault/OMEN`. Read them before running the cleanup, NVIDIA or swap scripts. If that path doesn't exist, ask the user where the machine notes are instead of guessing.
 
@@ -19,6 +19,8 @@ logs/       per-run logs and the memory log (gitignored)
 ```
 
 ## Setup
+
+On Ubuntu, install `python3-venv` before setting up the launcher.
 
 ```bash
 export SHCRIPTS_DIR="$HOME/shcripts"      # any location
@@ -115,7 +117,7 @@ The launcher is a TUI, so it needs a terminal window. GNOME: Settings → Keyboa
 ```text
 Name:     shcripts
 Command:  gnome-terminal -- <SHCRIPTS_DIR>/.venv/bin/python <SHCRIPTS_DIR>/launcher/launcher.py
-Shortcut: Super+B
+Example shortcut: Super+Shift+B
 ```
 
 ## License
