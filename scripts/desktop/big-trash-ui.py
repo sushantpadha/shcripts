@@ -13,6 +13,7 @@ Reads the freedesktop trash folders directly (home trash and each mount's .Trash
 so it works with trash-put, gio and Files alike. Stdlib only (tkinter).
 """
 import json
+import logging
 import os
 import re
 import shutil
@@ -23,12 +24,16 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from queue import Empty, SimpleQueue
 from threading import Event, Thread
+from time import monotonic
 from tkinter import messagebox, simpledialog, ttk
 from urllib.parse import unquote
 
 UID = os.getuid()
 HOME_TRASH = Path.home() / ".local/share/Trash"
 STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "big-trash" / "important.json"
+ROOT = Path(os.environ.get("SHCRIPTS_DIR") or Path(__file__).resolve().parents[2])
+LOG_FILE = ROOT / "logs" / "desktop" / "big-trash.log"
+LOG = logging.getLogger("big-trash")
 ICON = Path(__file__).with_name("big-trash-ui.png")
 LIST_LIMIT = 25  # rows shown in the delete confirmation before "and N more"
 
@@ -77,21 +82,30 @@ def trash_dirs():
 
 def dir_size(p, cancelled):
     total = 0
-    for root, _dirs, files in os.walk(p):
+
+    def warn(error):
+        LOG.warning("Folder size may be incomplete: %s", error)
+
+    for root, _dirs, files in os.walk(p, onerror=warn):
         if cancelled.is_set():
             break
         for name in files:
             try:
                 total += os.lstat(os.path.join(root, name)).st_size
-            except OSError:
-                pass
+            except FileNotFoundError:
+                LOG.debug("Entry disappeared while sizing %s", p)
+            except OSError as e:
+                warn(e)
     return total
 
 
 def load_marks():
     try:
         return set(json.loads(STATE.read_text()))
+    except FileNotFoundError:
+        return set()
     except (OSError, ValueError):
+        LOG.warning("Could not read important marks", exc_info=True)
         return set()
 
 
@@ -100,6 +114,7 @@ def save_marks(marks):
         STATE.parent.mkdir(parents=True, exist_ok=True)
         STATE.write_text(json.dumps(sorted(marks), indent=1))
     except OSError as e:
+        LOG.exception("Could not save important marks")
         messagebox.showerror("Big Trash", f"Could not save important marks:\n{e}")
 
 
@@ -108,17 +123,25 @@ def load_items():
     for label, topdir, tdir in trash_dirs():
         info_dir, files_dir = tdir / "info", tdir / "files"
         if not files_dir.is_dir():
+            LOG.warning("Trash location has no files directory: %s", tdir)
             continue
+        start_count = len(items)
+        missing_info = unknown_dates = 0
         for stored in files_dir.iterdir():
             try:
                 attrs = stored.lstat()
             except FileNotFoundError:
+                LOG.debug("Entry disappeared during scan of %s", tdir)
                 continue
             name = stored.name
             info = info_dir / (name + ".trashinfo")
             try:
                 lines = info.read_text(errors="replace").splitlines()
-            except OSError:
+            except FileNotFoundError:
+                missing_info += 1
+                lines = []
+            except OSError as e:
+                LOG.warning("Could not read trash metadata: %s", e)
                 lines = []
             meta = {}
             for line in lines:
@@ -132,6 +155,7 @@ def load_items():
                 dt = datetime.fromisoformat(meta.get("DeletionDate", "")[:19])
             except ValueError:
                 dt = None
+                unknown_dates += 1
             is_dir = stat.S_ISDIR(attrs.st_mode)
             items.append({
                 "name": name,
@@ -146,6 +170,10 @@ def load_items():
                 "size": None if is_dir else attrs.st_size,
                 "important": False,
             })
+        LOG.debug("Found %d items in %s", len(items) - start_count, tdir)
+        if missing_info or unknown_dates:
+            LOG.warning("%s: %d items without metadata, %d without a valid deletion date",
+                        tdir, missing_info, unknown_dates)
     items.sort(key=lambda i: i["dt"] or datetime.min, reverse=True)
     return items
 
@@ -190,6 +218,8 @@ class ConfirmDelete(tk.Toplevel):
         ordered = sorted(items, key=lambda i: i["dt"] or datetime.min)
         dates = [i["deleted"] for i in ordered if i["dt"] is not None]
         unknown = len(items) - len(dates)
+        LOG.debug("Delete confirmation for %d items; %d kept, %d undated",
+                  len(items), kept, unknown)
         date_summary = "Deletion dates unknown"
         if dates:
             date_summary = (f"Deleted {dates[0]}" if dates[0] == dates[-1] else
@@ -212,7 +242,7 @@ class ConfirmDelete(tk.Toplevel):
 
         frame = ttk.Frame(self)
         frame.pack(fill="both", expand=True, padx=16, pady=6)
-        lines = [f"{i['name']}   {human(i['size']) if i['size'] is not None else 'Calculating size…'}"
+        lines = [f"{i['name']}   {human(i['size']) if i['size'] is not None else 'Unknown size'}"
                  f"   {i['deleted'] or 'Unknown date'}   {i['original']}"
                  for i in ordered[:LIST_LIMIT]]
         if len(ordered) > LIST_LIMIT:
@@ -350,8 +380,14 @@ class BigTrash(tk.Tk):
         self.reload()
 
     # data
+    def report_callback_exception(self, exc_type, value, traceback):
+        LOG.error("Tkinter callback failed", exc_info=(exc_type, value, traceback))
+        super().report_callback_exception(exc_type, value, traceback)
+
     def reload(self):
+        start = monotonic()
         if self.size_scan is not None:
+            LOG.debug("Cancelling previous folder-size scan")
             self.size_scan.set()
             self.size_scan = None
         self.status.config(text="Reading trash folders...")
@@ -366,6 +402,7 @@ class BigTrash(tk.Tk):
         if folders:
             self.size_scan = Event()
         self.fill()
+        LOG.debug("Loaded %d items (%d folders) in %.3fs", len(self.items), len(folders), monotonic() - start)
         if folders:
             self.scan_sizes(folders, self.size_scan)
 
@@ -373,11 +410,16 @@ class BigTrash(tk.Tk):
         results = SimpleQueue()
 
         def scan():
+            start = monotonic()
             sizes = {}
             for folder in folders:
                 if cancelled.is_set():
                     return
-                sizes[str(folder)] = dir_size(folder, cancelled)
+                try:
+                    sizes[str(folder)] = dir_size(folder, cancelled)
+                except Exception:
+                    LOG.exception("Could not calculate folder size: %s", folder)
+            LOG.debug("Calculated %d of %d folder sizes in %.3fs", len(sizes), len(folders), monotonic() - start)
             results.put(sizes)
 
         def finish():
@@ -431,7 +473,7 @@ class BigTrash(tk.Tk):
             tags = [t for t in tags if t]
             self.tree.insert("", "end", iid=it["key"], tags=tags, values=(
                 "★" if it["important"] else "", it["name"], it["where"], it["deleted"],
-                "…" if it["size"] is None else human(it["size"]), it["original"]))
+                self.display_size(it), it["original"]))
         self.tree.selection_set([k for k in selected if self.tree.exists(k)])
         for c, text in self.headings.items():
             arrow = (" ▼" if self.sort_rev else " ▲") if c == self.sort_col else ""
@@ -444,12 +486,18 @@ class BigTrash(tk.Tk):
         self.status.config(text=msg)
         self.update_selection_status()
 
+    def display_size(self, it):
+        if it["size"] is None:
+            return "…" if self.size_scan is not None else "Unknown"
+        return human(it["size"])
+
     def make_test(self, op, text, parse, what):
         if op == "any" or not text.strip():
             return None
         try:
             limit = parse(text)
         except ValueError as e:
+            LOG.debug("Ignoring invalid %s filter", what)
             self.errors.append(f"{what} filter ignored: {e}")
             return None
         now = datetime.now()
@@ -504,6 +552,7 @@ class BigTrash(tk.Tk):
         for it in sel:
             dest = Path(target or it["original"]) if (target or it["original"]) else None
             if dest is None:
+                LOG.warning("Cannot restore to original location: no path in %s", it["info"])
                 messagebox.showerror("Big Trash", f"Unknown original path for {it['name']}. Use 'Restore to...'.")
                 continue
             if target is None and not dest.parent.exists():
@@ -545,7 +594,9 @@ class BigTrash(tk.Tk):
                 raise OSError(f"Could not move to {target}. The item is still in Trash.")
             it["info"].unlink(missing_ok=True)
             self.forget([it])
+            LOG.debug("Restored one item%s", " under a new name" if target != dest else "")
         except OSError as e:
+            LOG.exception("Restore failed for %s", it["stored"])
             messagebox.showerror("Big Trash", f"Could not restore {it['name']}:\n{e}")
 
     def toggle_important(self):
@@ -581,6 +632,7 @@ class BigTrash(tk.Tk):
             self.purge(todo)
 
     def purge(self, items):
+        LOG.debug("Confirmed permanent deletion of %d items", len(items))
         for it in items:
             try:
                 p = it["stored"]
@@ -590,10 +642,33 @@ class BigTrash(tk.Tk):
                     p.unlink()
                 it["info"].unlink(missing_ok=True)
             except OSError as e:
+                LOG.exception("Permanent deletion failed for %s", it["stored"])
                 messagebox.showerror("Big Trash", f"Could not delete {it['name']}:\n{e}")
         self.forget(items)
         self.reload()
 
 
+def main():
+    log_error = None
+    try:
+        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        handler = logging.FileHandler(LOG_FILE, encoding="utf-8", errors="backslashreplace")
+    except OSError as e:
+        handler = logging.StreamHandler()
+        log_error = e
+    logging.basicConfig(level=logging.DEBUG, handlers=[handler],
+                        format="%(asctime)s %(levelname)s [%(process)d] %(message)s")
+    if log_error is not None:
+        LOG.warning("Could not open log file: %s", log_error)
+    LOG.debug("Starting Big Trash")
+    try:
+        BigTrash().mainloop()
+    except Exception:
+        LOG.exception("Big Trash stopped with an unhandled error")
+        raise
+    finally:
+        LOG.debug("Big Trash session ended")
+
+
 if __name__ == "__main__":
-    BigTrash().mainloop()
+    main()
