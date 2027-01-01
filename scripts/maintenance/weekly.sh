@@ -32,4 +32,5 @@ if [[ -n $layout ]]; then
     read -r -p 'Press Enter to continue.'
 fi
 cd -- "$vault"
+printf '%s\n' 'After /big-meta-retro, run /big-reflect in Claude Code and pick the lessons to keep.'
 exec claude /big-meta-retro

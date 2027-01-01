@@ -12,7 +12,7 @@ mailer="$ROOT/utils/mail/send-mail.py"
 
 notify() {
     notify-send --app-name='Weekly maintenance' 'Weekly maintenance' \
-        'Review the backup, cleanup, and agent retro checklist.'
+        'Review backups and cleanup, then run /big-meta-retro and /big-reflect.'
 }
 
 if [[ ${1:-} == --nudge ]]; then
